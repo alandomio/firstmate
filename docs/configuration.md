@@ -671,7 +671,7 @@ An existing ledger is left untouched while recording is disabled.
 The optional local, gitignored `config/task-feed.json` opts this home into turning every finished ship and scout task into one card in a RAG knowledge base.
 While it exists, new briefs ask the worker for the card (`.agents/skills/task-card/SKILL.md`), teardown queues the task's inputs, and a registered `check` feeds the queue.
 No script in the feed calls a model API.
-Its `graph` command adds linked ticket, pull or merge request, and project cards built from forge fields and exported tracker fields.
+Its `graph` command adds linked ticket, pull or merge request, and project cards built from forge fields and exported tracker fields; when opted in, `check` asks firstmate to refresh those ticket exports through its tracker connector.
 When it is absent, briefs, teardown, and the feeder do nothing new.
 `bin/fm-task-feed.sh`'s header owns the file's fields, the commands, the check registration, and the delivery guarantees.
 A secondmate home needs its own file for its briefs and teardown to take part, while the parent home's `sweep` reads its finished tasks either way.

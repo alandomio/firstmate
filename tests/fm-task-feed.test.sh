@@ -215,10 +215,11 @@ test_graph_links_tickets_requests_and_tasks_and_updates_on_change() {
   jq '.graph = {gitlab: ["g/WebApp"], project_of: {WebApp: "demo"}, ticket_prefixes: ["GOP"]}' \
     "$d/home/config/task-feed.json" > "$d/config.tmp"
   mv "$d/config.tmp" "$d/home/config/task-feed.json"
-  printf '[{"key":"GOP-7","summary":"Importer breaks","status":"In progress"}]\n' \
+  printf '[{"key":"GOP-7","summary":"Importer breaks","status":"In progress","updated":null}]\n' \
     > "$d/home/data/task-feed/tickets/a.json"
   cat > "$d/bin/glab" <<'SH'
 #!/usr/bin/env bash
+[ "$(cat "$STUB_DIR/state")" = gone ] && { echo '[]'; exit 0; }
 printf '[{"iid":3,"title":"GOP-7 fix importer","state":"%s","source_branch":"fm/gop-7","target_branch":"main","web_url":"https://gitlab.com/g/WebApp/-/merge_requests/3","description":"mail a.b@example.com","created_at":"2099-01-01T00:00:00Z","merged_at":null}]\n' "$(cat "$STUB_DIR/state")"
 SH
   chmod +x "$d/bin/glab"
@@ -237,7 +238,64 @@ SH
     "$(cards "$d" '."mr-webapp-3".writes | tojson')" 'a state change did not update the card'
   assert_equals '["ingest_document"]' "$(cards "$d" '."project-demo".writes | tojson')" \
     'an unchanged card was rewritten'
+  printf 'gone' > "$d/stub/state"
+  printf '[{"key":"GOP-7","summary":"Importer breaks","status":"Released"}]\n' \
+    > "$d/home/data/task-feed/tickets/b.json"
+  PATH="$d/bin:$PATH" feed "$d" graph --apply >/dev/null
+  assert_contains "$(cards "$d" '."jira-gop-7".text')" 'Status: Released' 'the changed ticket was not rewritten'
+  assert_contains "$(cards "$d" '."jira-gop-7".text')" \
+    'Implemented by: https://gitlab.com/g/WebApp/-/merge_requests/3 (merged)' \
+    'a request that left the window was dropped from its ticket'
   pass 'graph links tickets, requests, and projects and rewrites only changed cards'
+}
+
+test_task_card_links_the_configured_ticket_prefixes_only() {
+  local d
+  d=$(make_home prefixes)
+  jq '.graph = {ticket_prefixes: ["ABC"]}' "$d/home/config/task-feed.json" > "$d/config.tmp"
+  mv "$d/config.tmp" "$d/home/config/task-feed.json"
+  printf '{"jira-abc-12":{"text":"t","meta":{},"writes":[]},"jira-gop-7":{"text":"t","meta":{},"writes":[]}}' \
+    > "$d/stub/cards.json"
+  make_task "$d/home" t6
+  card "$d/home" t6
+  sed -i 's/^Refs: none$/Refs: ABC-12 GOP-7/' "$d/home/data/t6/portolano.md"
+  feed "$d" drain >/dev/null
+  assert_equals '["jira-abc-12"]' "$(cards "$d" '."task-report-main-t6".meta.relates_to | tojson')" \
+    'the task card did not link exactly the configured ticket'
+  pass 'a task card links the tickets of the configured prefixes only'
+}
+
+test_bad_card_date_does_not_stop_the_feed() {
+  local d
+  d=$(make_home baddate)
+  make_task "$d/home" t7
+  card "$d/home" t7
+  sed -i 's/^Date: .*/Date: 2026-02-30/' "$d/home/data/t7/portolano.md"
+  make_task "$d/home" t8
+  card "$d/home" t8
+  assert_not_contains "$(feed "$d" check)" 'check failed' 'a bad card date broke check'
+  feed "$d" drain >/dev/null
+  assert_equals "$(date +%F)" "$(cards "$d" '."task-report-main-t7".meta.document_date')" \
+    'a bad card date did not fall back to the file date'
+  assert_contains "$(cards "$d" '."task-report-main-t8".text')" 'worker words' 'a sibling task was not fed'
+  pass 'a card with an impossible date is fed under its file date and blocks nothing'
+}
+
+test_check_asks_for_stale_ticket_exports_once_per_interval() {
+  local d out
+  d=$(make_home tickets)
+  jq '.graph = {ticket_prefixes: ["ABC"], tickets_every_hours: 24}' \
+    "$d/home/config/task-feed.json" > "$d/config.tmp"
+  mv "$d/config.tmp" "$d/home/config/task-feed.json"
+  out=$(feed "$d" check)
+  assert_contains "$out" 'export the ABC tickets changed since 2000-01-01' 'a missing export was not requested'
+  assert_contains "$out" "$d/home/data/task-feed/tickets/" 'the request did not name the export file'
+  assert_equals '' "$(feed "$d" check)" 'the export was requested twice in one interval'
+  rm "$d/home/data/task-feed/tickets.stamp"
+  mkdir -p "$d/home/data/task-feed/tickets"
+  printf '[]\n' > "$d/home/data/task-feed/tickets/x.json"
+  assert_equals '' "$(feed "$d" check)" 'a fresh export was requested again'
+  pass 'check asks for a ticket export only when the exports are stale, once per interval'
 }
 
 test_without_config_check_is_silent() {
@@ -260,4 +318,7 @@ test_rerun_updates_the_same_card
 test_sweep_finds_finished_tasks_in_every_local_home
 test_backfill_dry_run_counts_missing_cards_and_sends_nothing
 test_graph_links_tickets_requests_and_tasks_and_updates_on_change
+test_task_card_links_the_configured_ticket_prefixes_only
+test_bad_card_date_does_not_stop_the_feed
+test_check_asks_for_stale_ticket_exports_once_per_interval
 test_without_config_check_is_silent

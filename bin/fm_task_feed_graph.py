@@ -76,13 +76,17 @@ def exported_tickets(home):
     files = glob.glob(os.path.join(home.dir, "tickets", "*.json"))
     for path in sorted(files, key=os.path.getmtime):
         for item in feed.read_json(path, []):
-            if item.get("key"):
+            if isinstance(item, dict) and item.get("key"):
                 tickets[item["key"]] = {**tickets.get(item["key"], {}), **item}
     return tickets
 
 
-def build_cards(home, config, since):
-    """Cards in dependency order (a link target is written before the card naming it)."""
+def build_cards(home, config, since, implemented):
+    """Cards in dependency order (a link target is written before the card naming it).
+
+    implemented (ticket key -> {request URL: state}) gains this window's requests; a
+    ticket card lists every request ever recorded there, so none ages out of it.
+    """
     graph = config.get("graph", {})
     prefixes = graph.get("ticket_prefixes", [])
     today = dt.date.today().isoformat()
@@ -103,7 +107,7 @@ def build_cards(home, config, since):
             tasks.setdefault(link, []).append(record["slug"])
 
     tickets = exported_tickets(home)
-    recent = {key for key, item in tickets.items() if item.get("updated", today)[:10] >= since}
+    recent = {key for key, item in tickets.items() if (item.get("updated") or today)[:10] >= since}
     recent.update(key for item in requests for key in item["keys"])
     projects, ticket_cards, request_cards = set(), [], []
     for key in sorted(recent):
@@ -119,7 +123,9 @@ def build_cards(home, config, since):
         if project:
             lines.append(f"Project: {project}")
             projects.add(project)
-        lines += [f"Implemented by: {item['url']} ({item['state']})" for item in linked]
+        known = implemented.setdefault(key, {})
+        known.update({item["url"]: item["state"] for item in linked})
+        lines += [f"Implemented by: {url} ({state})" for url, state in known.items()]
         if info.get("description"):
             lines += ["", info["description"][:EXCERPT]]
         ticket_cards.append({"slug": feed.slug_of(f"jira-{key}"), "text": "\n".join(lines),
@@ -167,7 +173,9 @@ def run(home, days, apply):
 def sync(home, days, apply):
     config = home.config()
     since = (dt.date.today() - dt.timedelta(days=days)).isoformat()
-    groups = build_cards(home, config, since)
+    implemented_file = os.path.join(home.dir, "implemented.json")
+    implemented = feed.read_json(implemented_file, {})
+    groups = build_cards(home, config, since, implemented)
     state_file = os.path.join(home.dir, "graph.json")
     written = feed.read_json(state_file, {})
     # The hub card's date is not part of its identity, so it is written once.
@@ -182,14 +190,14 @@ def sync(home, days, apply):
             print(card["slug"])
         print("dry run: nothing sent")
         return 0
+    feed.write_json(implemented_file, implemented)
     if not changed:
         return 0
-    redact = feed.make_redactor(config)
     portolano = feed.Portolano(config)
 
     async def work():
         for card in changed:
-            await portolano.upsert(card["slug"], redact(card["text"]), card["date"], card["links"])
+            await portolano.upsert(card["slug"], feed.redact(card["text"]), card["date"], card["links"])
             written[card["slug"]] = digest(card)
             feed.write_json(state_file, written)
 

@@ -10,7 +10,6 @@ import fcntl
 import fnmatch
 import glob
 import hashlib
-import importlib.util
 import json
 import os
 import re
@@ -183,7 +182,10 @@ def build_entry(label, task, data, state, backlog_note=""):
     when = dt.date.fromtimestamp(os.path.getmtime(written[0])) if written else dt.date.today()
     stated = re.match(r"\d{4}-\d\d-\d\d", card_field(card, "Date"))
     if stated:
-        when = dt.date.fromisoformat(stated[0])
+        try:
+            when = dt.date.fromisoformat(stated[0])
+        except ValueError:
+            pass
     return {
         "key": f"{label}/{task}", "label": label, "id": task,
         "spawn_gen": meta.get("spawn_gen", ""), "kind": meta.get("kind", ""),
@@ -248,10 +250,14 @@ def sweep(home):
     for label, data, state in homes[1:]:
         for path in glob.glob(os.path.join(data, "task-feed", "queue", "*.json")):
             entry = read_json(path, None)
-            if not entry or excluded(entry["id"], config) or entry_name(entry["key"]) in queued:
-                continue
-            old = fed.get(entry["key"])
-            if old and (old.get("spawn_gen") == entry["spawn_gen"] or not entry["spawn_gen"]):
+            try:
+                if not entry or excluded(entry["id"], config) or entry_name(entry["key"]) in queued:
+                    continue
+                old = fed.get(entry["key"])
+                if old and (old.get("spawn_gen") == entry["spawn_gen"] or not entry["spawn_gen"]):
+                    continue
+            except Exception as error:  # noqa: BLE001 - one bad entry must not stop the feed
+                note_failure(home, f"{label}/{os.path.basename(path)}", error)
                 continue
             enqueue(home, entry)
             queued.add(entry_name(entry["key"]))
@@ -269,7 +275,11 @@ def sweep(home):
             key = f"{label}/{task}"
             if known(key) or excluded(task, config) or os.path.exists(os.path.join(state, task + ".meta")):
                 continue
-            entry = build_entry(label, task, data, state, done.get(task, ["", ""])[1])
+            try:
+                entry = build_entry(label, task, data, state, done.get(task, ["", ""])[1])
+            except Exception as error:  # noqa: BLE001 - one bad task must not stop the feed
+                note_failure(home, key, error)
+                continue
             if has_material(entry):
                 enqueue(home, entry)
                 queued.add(entry_name(key))
@@ -297,23 +307,10 @@ def pending(home):
     return due, cardless
 
 
-def make_redactor(config):
-    module = None
-    if config.get("redactor"):
-        spec = importlib.util.spec_from_file_location("task_feed_redactor", config["redactor"])
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[spec.name] = module
-        sys.dont_write_bytecode = True
-        spec.loader.exec_module(module)
-
-    def redact(text):
-        if module:
-            text = module.redact(text)
-        for pattern in BUILTIN_REDACTIONS:
-            text = re.sub(pattern, "[rimosso]", text, flags=re.S)
-        return text
-
-    return redact
+def redact(text):
+    for pattern in BUILTIN_REDACTIONS:
+        text = re.sub(pattern, "[rimosso]", text, flags=re.S)
+    return text
 
 
 def slug_of(text):
@@ -392,16 +389,16 @@ def related_slugs(config, entry):
     slugs = []
     if entry["project"]:
         slugs.append(slug_of(f"project-{entry['project']}"))
-    project = config.get("project_slugs", {}).get(entry["project"])
-    if project:
-        slugs.append(project)
     for link in entry["links"] + [entry["pr"]]:
         found = re.search(r"/([\w.-]+)/(?:-/merge_requests|pull)/(\d+)", link)
         if found:
             slugs.append(slug_of(f"mr-{found[1]}-{found[2]}"))
-    for key in re.findall(r"\b(?:GOP|IN|SW)-\d+\b",
-                          " ".join([entry["id"].upper(), entry["intent"], entry.get("card", "")])):
-        slugs.append(slug_of(f"jira-{key}"))
+    prefixes = config.get("graph", {}).get("ticket_prefixes", [])
+    if prefixes:
+        names = "|".join(map(re.escape, prefixes))
+        for key in re.findall(rf"\b(?:{names})-\d+\b",
+                              " ".join([entry["id"].upper(), entry["intent"], entry.get("card", "")])):
+            slugs.append(slug_of(f"jira-{key}"))
     return slugs[:20]
 
 
@@ -463,7 +460,6 @@ def drain(home, limit=None):
         failed = []
         try:
             config = home.config()
-            redact = make_redactor(config)
             portolano = Portolano(config)
 
             async def work():
@@ -524,6 +520,9 @@ def check(home):
             pass
         print(f"task-feed: {len(cardless)} finished tasks have no card and are held: dispatch a "
               "worker to write them (bin/fm-task-feed.sh missing)")
+    stale = tickets_stale(home)
+    if stale:
+        print(stale)
     if graph_due(home):
         launch(home, ["graph", "--apply"])
     if due:
@@ -550,6 +549,31 @@ def graph_due(home):
     with open(stamp, "w"):
         pass
     return True
+
+
+def tickets_stale(home):
+    """The opted-in request to firstmate to export changed tickets, at most once an interval."""
+    config = home.config()
+    graph = config.get("graph", {})
+    hours = graph.get("tickets_every_hours", 0)
+    prefixes = graph.get("ticket_prefixes", [])
+    if not hours or not prefixes:
+        return ""
+    exports = os.path.join(home.dir, "tickets")
+    newest = max(map(os.path.getmtime, glob.glob(os.path.join(exports, "*.json"))), default=0)
+    stamp = os.path.join(home.dir, "tickets.stamp")
+    asked = os.path.getmtime(stamp) if os.path.exists(stamp) else 0
+    if time.time() - max(newest, asked) < hours * 3600:
+        return ""
+    os.makedirs(home.dir, mode=0o700, exist_ok=True)
+    with open(stamp, "w"):
+        pass
+    since = (dt.date.fromtimestamp(newest).isoformat() if newest else config.get("since")
+             or (dt.date.today() - dt.timedelta(days=60)).isoformat())
+    target = os.path.join(exports, dt.date.today().isoformat() + ".json")
+    return (f"task-feed: ticket exports are stale: export the {', '.join(prefixes)} tickets "
+            f"changed since {since} through the tracker connector into {target} "
+            "(format in the bin/fm-task-feed.sh header)")
 
 
 def missing(home):

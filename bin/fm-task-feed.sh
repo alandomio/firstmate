@@ -51,27 +51,34 @@
 # graph cards: jira-<key>, mr-<repo>-<number> (GitHub pull requests too), and
 # project-<name>, linked through relates_to: request -> its tickets (key in the
 # title or branch), the finished task card that reported its URL, and the
-# project; ticket -> project. Only new or changed cards are written (digests in
-# data/task-feed/graph.json). Scripts have no tracker access, so ticket fields
-# come from exports an agent drops in data/task-feed/tickets/*.json: a list of
-# {key, summary, type, status, resolved, release, released, url, project,
-# updated, description}, every field but key optional.
+# project; ticket -> project; task -> the tickets its card names. Only new or
+# changed cards are written (digests in data/task-feed/graph.json). A ticket
+# card keeps every "Implemented by" request ever seen, also after the request
+# leaves the --days window (data/task-feed/implemented.json).
+# Scripts have no tracker access, so ticket fields come from exports firstmate
+# writes in data/task-feed/tickets/*.json: a JSON list of {key, summary, type,
+# status, resolved, release, released, url, project, updated, description},
+# every field but key optional, a later file overriding an earlier one. When
+# graph.tickets_every_hours is set and the newest export is older than that,
+# check prints, at most once per interval, a line asking firstmate to export
+# the tickets of the configured prefixes changed since that export through its
+# tracker connector into the named file.
 #
 # config/task-feed.json:
 #   language                language of the cards workers write (default English)
 #   mcp_config, mcp_server  JSON file with an mcpServers entry and its name
 #                           (default ~/.claude.json, rag_qdrant_server)
 #   roles                   card roles, default ["admin","infra"]; never public
-#   redactor                optional Python file exposing redact(text), applied
-#                           before the built-in patterns; unloadable fails closed
 #   since                   YYYY-MM-DD from which sweep picks up missed tasks
 #   exclude                 task-id globs never fed
-#   project_slugs           extra project name -> existing card slug to link
-#                           from task cards
 #   graph                   {gitlab: [group/repo], github: [owner/repo],
 #                           project_of: {repo: project}, ticket_prefixes: [],
-#                           every_hours: N}; every_hours makes check run
-#                           graph --apply in the background, 0 or absent never
+#                           every_hours: N, tickets_every_hours: N};
+#                           every_hours makes check run graph --apply in the
+#                           background, 0 or absent never; ticket_prefixes
+#                           also links task cards to the tickets they name;
+#                           tickets_every_hours makes check ask firstmate for
+#                           a ticket export (below), 0 or absent never
 #
 # Environment: FM_HOME and the FM_*_OVERRIDE variables resolve the home as in the
 # other bin/ scripts. FM_TASK_FEED_PYTHON replaces the interpreter drain and graph use
