@@ -411,6 +411,52 @@ Run every routine Firstmate backlog command through [`bin/fm-tasks-axi.sh`](../b
 Like lifecycle transitions, it addresses this home's backlog and archive from any working directory.
 Bootstrap reports a code-root `data/backlog.md` or `data/done-archive.md` that is not this home's own file as a `BACKLOG_RECONCILE: code-root ...` line, even in a read-only session.
 
+### Dashboard plan
+
+The dashboard plan is ordinary backlog items, written with fields tasks-axi already stores.
+Each home, secondmate homes included, keeps its own items in its own backlog, and the dashboard aggregates every home's.
+[`backlog-management`](../.agents/skills/backlog-management/SKILL.md) owns filing and editing them.
+
+| Level | Marked by | Key lines it may carry |
+| --- | --- | --- |
+| Epic | `--kind epic` | `target`, `commitment`, `tickets` |
+| Story | `--kind story` | `parent` (an epic), `target`, `commitment`, `tickets` |
+| Task | a `parent` line naming a story; filed with `--kind task` | `parent`, `tickets` |
+
+tasks-axi reports `task` for any item without a kind, so the `parent` line, not the kind, puts a task in the plan.
+An existing `ship` or `scout` item joins the plan by gaining a `parent` line and keeps its kind.
+The project is `--repo`, and ordering between items is `--blocked-by`; `parent` alone carries the hierarchy.
+`--blocked-by` names an item in the same backlog, so only `parent` can point into another home.
+
+Key lines are body lines starting at the first character of the line:
+
+```text
+parent: <id>
+target: YYYY-MM-DD
+commitment: <one line: who the date was promised to, and where>
+tickets: <support ticket ids, comma-separated>
+```
+
+Every key is optional except a task's and a story's `parent`.
+`commitment` accompanies `target`.
+The plan carries no hour estimates.
+A reader takes the last line starting with each key, because a recorded captain decision is written above the existing body and may quote such a line.
+
+`tasks-axi list --kind epic --fields body` (also `--repo <name>`) reads the key lines of a level.
+`list` covers one home's live backlog: a closed item pruned past `done_keep` is in `data/done-archive.md`, and a `parent` may name an item in another home.
+A reader resolving a `parent` or a story's progress therefore reads every home's backlog and archive.
+
+#### Ids and Jira keys
+
+In the main home's backlog, an item that stands for a Jira ticket has that ticket's key as its id, such as `GOP-970`, `SW-98`, or `IN-12`.
+Ids are case-sensitive, so the key is written exactly, in capitals.
+A secondmate backlog keeps its own slug ids and names the key in the item body when one exists.
+
+Until the Jira exit, Jira alone issues these keys, so an item takes one only when that ticket exists.
+After the exit, only the main home mints new `GOP`, `IN`, and `SW` keys, continuing each prefix's numbering: one above the highest in the main home's backlog and archive.
+Adding an id that the live backlog already holds changes nothing and exits 0, so `already: true` in the result means the number was taken and no new item was created.
+That check does not read `data/done-archive.md`: adding an id that exists only there creates a second item with the same id, so check the archive before adding a Jira-keyed item.
+
 ## Runtime backend (config/backend / FM_BACKEND)
 
 For spawn-capable adapters, the runtime session-provider backend controls where task windows/endpoints are created, captured, sent to, watched, and killed.
