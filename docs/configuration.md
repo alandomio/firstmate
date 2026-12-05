@@ -426,6 +426,7 @@ Each home, secondmate homes included, keeps its own items in its own backlog, an
 tasks-axi reports `task` for any item without a kind, so the `parent` line, not the kind, puts a task in the plan.
 An existing `ship` or `scout` item joins the plan by gaining a `parent` line and keeps its kind.
 The project is `--repo`, and ordering between items is `--blocked-by`; `parent` alone carries the hierarchy.
+`--blocked-by` names an item in the same backlog, so only `parent` can point into another home.
 
 Key lines are body lines starting at the first character of the line:
 
@@ -447,11 +448,13 @@ A reader resolving a `parent` or a story's progress therefore reads every home's
 
 #### Ids and Jira keys
 
-An item that stands for a Jira ticket, imported or new, has that ticket's key as its id, such as `GOP-970`, `SW-98`, or `IN-12`.
+In the main home's backlog, an item that stands for a Jira ticket has that ticket's key as its id, such as `GOP-970`, `SW-98`, or `IN-12`.
 Ids are case-sensitive, so the key is written exactly, in capitals.
-A new item in one of those projects continues its numbering: one above the highest number of that prefix in every home's backlog and archive.
-Until the tickets are imported, Jira alone issues these keys, so an item takes one only when that ticket exists.
-tasks-axi refuses a duplicate id only within one backlog.
+A secondmate backlog keeps its own slug ids and names the key in the item body when one exists.
+
+Until the Jira exit, Jira alone issues these keys, so an item takes one only when that ticket exists.
+After the exit, only the main home mints new `GOP`, `IN`, and `SW` keys, continuing each prefix's numbering: one above the highest in the main home's backlog and archive.
+Adding an id that the backlog already holds changes nothing and exits 0, so `already: true` in the result means the number was taken and no new item was created.
 
 ## Runtime backend (config/backend / FM_BACKEND)
 
