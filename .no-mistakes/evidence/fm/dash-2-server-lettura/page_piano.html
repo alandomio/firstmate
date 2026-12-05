@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false,"historyEnabled":false}'>
+<title>Piano e roadmap · firstmate</title>
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/app.js"></script>
+<script src="/static/htmx-2.0.11.min.js" defer></script>
+</head>
+<body>
+<header class="top">
+<b>⚓ firstmate</b>
+<nav class="main">
+<span class="soon" title="La coda arriva con il passo successivo">Serve te</span>
+<a href="/board">Board</a>
+<a href="/piano" aria-current="page">Piano</a>
+</nav>
+<span class="sp"></span>
+<span class="mut desk">sola lettura · solo rete Tailscale</span>
+<button type="button" id="tema" aria-label="Tema chiaro o scuro">◐</button>
+</header>
+<main id="main" hx-get="/piano" hx-trigger="every 30s" hx-select="#main" hx-swap="outerHTML">
+
+
+<h1>Piano e roadmap</h1>
+
+<div class="filtri"><span class="mut">Progetto</span>
+<a class="btn" href="/piano" aria-current="true">Tutti</a>
+<a class="btn" href="/piano?progetto=altro">altro</a><a class="btn" href="/piano?progetto=app">app</a><a class="btn" href="/piano?progetto=demo">demo</a>
+</div>
+<h2>Roadmap · date obiettivo</h2>
+<div class="road">
+
+
+<div class="box r">
+<div class="giorno">10/12</div>
+<div class="mut">tra 5 giorni</div>
+<b><a href="/task/principale/SW-1">SW-1</a> · Dashboard di esempio</b>
+<div class="mut">riunione di esempio</div>
+<span class="tag ko">a rischio</span><div class="mut">3 task aperti, 5 giorni alla data</div>
+</div>
+
+
+<div class="box">
+<div class="giorno">20/01</div>
+<div class="mut">tra 46 giorni</div>
+<b><a href="/task/principale/SW-2">SW-2</a> · Lettura del piano</b>
+
+<span class="tag ok">in linea</span>
+</div>
+
+</div>
+
+<h2>Epic → storie → task</h2>
+
+<section class="box epic">
+<div class="row"><span class="tag">demo</span><h3><a href="/task/principale/SW-1">SW-1</a> · Dashboard di esempio</h3><span class="sp"></span><span class="progress"><progress max="100" value="40"></progress> 2/5</span></div>
+<div><b>entro 10/12</b> <span class="mut">riunione di esempio</span></div><div class="risk">⚠ Data a rischio: 3 task aperti, 5 giorni alla data</div>
+
+
+<div class="story">
+<div class="row"><b><a href="/task/principale/SW-2">SW-2</a> · Lettura del piano</b><span class="progress"><progress max="100" value="40"></progress> 2/5</span></div>
+<div><b>entro 20/01</b> <span class="mut"></span></div>
+
+<div class="tk">
+<b><a href="/task/principale/SW-3">SW-3</a></b><span class="sp">Leggere il backlog, con virgole e &#34;virgolette&#34; in un titolo abbastanza lungo da …</span>
+<span class="tag wip">in corso</span>
+
+</div>
+
+<div class="tk">
+<b><a href="/task/principale/SW-4">SW-4</a></b><span class="sp">Pagina del piano</span>
+<span class="tag ko">bloccato</span>
+<span class="tag">dipende da SW-3</span>
+</div>
+
+<div class="tk">
+<b><a href="/task/principale/SW-5">SW-5</a></b><span class="sp">Scelta in attesa</span>
+<span class="tag att">in attesa</span>
+
+</div>
+
+<div class="tk">
+<b><a href="/task/principale/SW-8">SW-8</a></b><span class="sp">Chiuso oggi</span>
+<span class="tag ok">chiuso</span>
+
+</div>
+
+<div class="tk">
+<b><a href="/task/principale/SW-9">SW-9</a></b><span class="sp">Vecchio task archiviato</span>
+<span class="tag ok">chiuso</span>
+
+</div>
+
+</div>
+
+
+</section>
+
+
+
+
+
+<details class="chiusi" id="chiusi">
+<summary><h2>Chiusi · 2</h2></summary>
+
+<section class="box epic">
+<div class="tk">
+<b><a href="/task/principale/SW-10">SW-10</a></b><span class="sp">Chiuso ieri senza padre</span>
+<span class="tag ok">chiuso</span>
+
+</div>
+</section>
+
+
+<section class="box epic">
+<div class="row"><span class="tag">demo</span><h3><a href="/task/principale/SW-11">SW-11</a> · Epic finita</h3><span class="sp"></span><span class="progress"><progress max="100" value="100"></progress> 1/1</span></div>
+
+
+
+<div class="tk">
+<b><a href="/task/principale/SW-12">SW-12</a></b><span class="sp">Task della epic finita</span>
+<span class="tag ok">chiuso</span>
+
+</div>
+
+
+</section>
+
+
+</details>
+
+
+<p class="stamp mut">Dati letti il 05/12 12:31:01</p>
+</main>
+</body>
+</html>
+
+
+
+
+
+
+
+

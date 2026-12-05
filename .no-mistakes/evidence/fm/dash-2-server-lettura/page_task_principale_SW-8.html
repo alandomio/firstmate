@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false,"historyEnabled":false}'>
+<title>SW-8 · firstmate</title>
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/app.js"></script>
+<script src="/static/htmx-2.0.11.min.js" defer></script>
+</head>
+<body>
+<header class="top">
+<b>⚓ firstmate</b>
+<nav class="main">
+<span class="soon" title="La coda arriva con il passo successivo">Serve te</span>
+<a href="/board">Board</a>
+<a href="/piano">Piano</a>
+</nav>
+<span class="sp"></span>
+<span class="mut desk">sola lettura · solo rete Tailscale</span>
+<button type="button" id="tema" aria-label="Tema chiaro o scuro">◐</button>
+</header>
+<main id="main" hx-get="/task/principale/SW-8" hx-trigger="every 30s" hx-select="#main" hx-swap="outerHTML">
+
+
+
+
+<div class="mut"><a href="/task/principale/SW-1">SW-1 Dashboard di esempio</a> › <a href="/task/principale/SW-2">SW-2 Lettura del piano</a></div>
+<h1>SW-8 · Chiuso oggi</h1>
+<div class="row"><span class="tag ok">chiuso</span><span class="tag">demo</span><span class="tag">task</span></div>
+
+
+<div class="two">
+<div class="stack">
+<div class="box">
+<p class="mut">Nessuna descrizione.</p>
+</div>
+<section class="box">
+<h3>Esecuzioni <span class="mut">· dai registri di firstmate</span></h3>
+<p class="mut">Nessuna esecuzione registrata.</p>
+</section>
+
+</div>
+<div class="stack">
+<section class="box">
+<h3>Campi</h3>
+<dl class="kv">
+<dt>Casa</dt><dd>principale</dd>
+<dt>Stato nel backlog</dt><dd>chiuso</dd>
+<dt>Tipo</dt><dd>task</dd>
+<dt>Progetto</dt><dd>demo</dd>
+
+<dt>Sotto a</dt><dd>SW-2</dd>
+
+
+
+<dt>Chiuso</dt><dd>2026-12-05</dd>
+
+
+<dt>MR/PR</dt><dd><a class="tag" href="https://github.com/example/demo/pull/7" target="_blank" rel="noopener">PR #7</a> <a class="tag" href="https://github.com/example/demo/pull/7/checks" target="_blank" rel="noopener">CI</a></dd>
+</dl>
+</section>
+<section class="box">
+<h3>Ticket di supporto</h3>
+<p class="mut">Nessuno collegato.</p>
+</section>
+</div>
+</div>
+
+<p class="stamp mut">Dati letti il 05/12 12:31:01</p>
+</main>
+</body>
+</html>
+
+
+
+
+
+
+
+

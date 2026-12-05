@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false,"historyEnabled":false}'>
+<title>Board · firstmate</title>
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/app.js"></script>
+<script src="/static/htmx-2.0.11.min.js" defer></script>
+</head>
+<body>
+<header class="top">
+<b>⚓ firstmate</b>
+<nav class="main">
+<span class="soon" title="La coda arriva con il passo successivo">Serve te</span>
+<a href="/board" aria-current="page">Board</a>
+<a href="/piano">Piano</a>
+</nav>
+<span class="sp"></span>
+<span class="mut desk">sola lettura · solo rete Tailscale</span>
+<button type="button" id="tema" aria-label="Tema chiaro o scuro">◐</button>
+</header>
+<main id="main" hx-get="/board" hx-trigger="every 30s" hx-select="#main" hx-swap="outerHTML">
+
+
+<h1>Board per stato</h1>
+
+<div class="filtri"><span class="mut">Progetto</span>
+<a class="btn" href="/board" aria-current="true">Tutti</a>
+<a class="btn" href="/board?progetto=altro">altro</a><a class="btn" href="/board?progetto=app">app</a><a class="btn" href="/board?progetto=demo">demo</a>
+</div>
+<div class="cols">
+
+<section class="col" id="col-pronti">
+<h2>Pronti · 1</h2>
+
+<article class="card">
+<div class="row"><b><a href="/task/principale/SW-7">SW-7</a></b><span class="tag ">P1</span><span class="sp"></span><span class="tag">altro</span></div>
+<div>Lavoro pronto</div>
+
+
+
+
+
+</article>
+
+
+</section>
+
+<section class="col" id="col-corso">
+<h2>In corso · 2</h2>
+
+<article class="card">
+<div class="row"><b><a href="/task/app/AN-1">AN-1</a></b><span class="sp"></span><span class="tag">app</span></div>
+<div>Lavoro del secondo ufficiale</div>
+<span class="tag">app</span>
+
+
+
+<div class="exec">
+<div class="row"><span class="tag ">stato ignoto</span><span>app · ship · codex</span></div>
+
+
+</div>
+</article>
+
+<article class="card">
+<div class="row"><b><a href="/task/principale/SW-3">SW-3</a></b><span class="tag ko">P0</span><span class="sp"></span><span class="tag">demo</span></div>
+<div>Leggere il backlog, con virgole e &#34;virgolette&#34; in un titolo abbastanza lungo da …</div>
+
+
+
+
+
+</article>
+
+
+</section>
+
+<section class="col" id="col-attesa">
+<h2>In attesa di risposta · 1</h2>
+
+<article class="card">
+<div class="row"><b><a href="/task/principale/SW-5">SW-5</a></b><span class="sp"></span><span class="tag">altro</span></div>
+<div>Scelta in attesa</div>
+
+
+<span class="tag att">decisione in attesa</span>
+
+
+</article>
+
+
+</section>
+
+<section class="col" id="col-revisione">
+<h2>In revisione · 1</h2>
+
+<article class="card">
+<div class="row"><b><a href="/task/principale/SW-6">SW-6</a></b><span class="sp"></span><span class="tag">demo</span></div>
+<div>Lavoro in revisione</div>
+
+
+
+
+<div class="exec">
+<div class="row"><span class="tag ">stato ignoto</span><span>principale · ship · claude sonnet · avviata da 1 h 02</span></div>
+
+<div class="row"><a class="tag" href="https://github.com/example/demo/pull/8" target="_blank" rel="noopener">PR #8</a> <a class="tag" href="https://github.com/example/demo/pull/8/checks" target="_blank" rel="noopener">CI</a></div>
+</div>
+</article>
+
+
+</section>
+
+<section class="col" id="col-bloccati">
+<h2>Bloccati · 1</h2>
+
+<article class="card">
+<div class="row"><b><a href="/task/principale/SW-4">SW-4</a></b><span class="tag ">P2</span><span class="sp"></span><span class="tag">demo</span></div>
+<div>Pagina del piano</div>
+
+<span class="tag att">dipende da SW-3</span>
+
+
+
+</article>
+
+
+</section>
+
+<section class="col" id="col-chiusi">
+<h2>Chiusi oggi · 1</h2>
+
+<article class="card">
+<div class="row"><b><a href="/task/principale/SW-8">SW-8</a></b><span class="sp"></span><span class="tag">demo</span></div>
+<div>Chiuso oggi</div>
+
+
+
+<div class="row"><a class="tag" href="https://github.com/example/demo/pull/7" target="_blank" rel="noopener">PR #7</a> <a class="tag" href="https://github.com/example/demo/pull/7/checks" target="_blank" rel="noopener">CI</a></div>
+
+</article>
+
+
+</section>
+
+</div>
+<h2>Esecuzioni senza task nel piano</h2>
+<div class="grid">
+
+<div class="box"><b>orfano-1</b> <span class="tag">demo</span><div class="exec">
+<div class="row"><span class="tag ">stato ignoto</span><span>principale · ship · codex</span></div>
+<div class="mut last">lavoro in corso</div>
+
+</div></div>
+
+
+</div>
+
+<p class="mut etichetta">task non sul board</p>
+<div class="grid">
+
+<div class="box"><b><a href="/task/principale/SW-10">SW-10</a></b> <span class="tag">demo</span><div class="exec">
+<div class="row"><span class="tag ">stato ignoto</span><span>principale · ship · claude</span></div>
+
+
+</div></div>
+
+</div>
+
+
+<p class="stamp mut">Dati letti il 05/12 12:31:01</p>
+</main>
+</body>
+</html>
+
+
+
+
+
+
+
+
