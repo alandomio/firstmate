@@ -4046,6 +4046,27 @@ land_shippable_commit() {
   git -C "$case_dir/project" fetch -q origin
 }
 
+# An opted-in home queues the task for the knowledge feed while its record,
+# status log, and brief are still there (bin/fm-task-feed.sh capture).
+test_teardown_queues_the_task_for_the_knowledge_feed() {
+  local case_dir rc=0 entry
+  case_dir=$(make_case task-feed)
+  write_meta "$case_dir" no-mistakes ship
+  printf '{}\n' > "$case_dir/config/task-feed.json"
+  printf 'done [at=1]: PR https://github.com/o/r/pull/7 checks green\n' > "$case_dir/state/task-x1.status"
+  land_shippable_commit "$case_dir"
+  run_teardown "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr" || rc=$?
+
+  expect_code 0 "$rc" "task-feed: teardown should succeed"
+  entry="$case_dir/data/task-feed/queue/main~task-x1.json"
+  assert_present "$entry" "task-feed: teardown queued nothing: $(cat "$case_dir/stderr")"
+  jq -e '.id == "task-x1" and .kind == "ship" and (.status | length) == 1
+         and .links == ["https://github.com/o/r/pull/7"]' "$entry" >/dev/null \
+    || fail "task-feed: wrong queued inputs: $(cat "$entry")"
+  assert_absent "$case_dir/state/task-x1.meta" "task-feed: teardown kept the task record"
+  pass "teardown queues the task's feed inputs before removing its records"
+}
+
 # Cleanup keeps the task's no-mistakes pipeline spend in this home's records
 # (bin/fm-pipeline-spend.sh) while the task branch that attributes its runs and
 # the task record still exist, then removes both as before.
@@ -5797,3 +5818,4 @@ test_unreadable_proc_fallback_refuses_visibly
 test_killed_teardown_lock_is_reclaimed_only_after_holder_dies
 test_process_exit_during_identity_lookup_does_not_refuse
 test_run_abort_precedes_process_reap_precedes_worktree_removal
+test_teardown_queues_the_task_for_the_knowledge_feed

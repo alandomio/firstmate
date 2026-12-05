@@ -666,6 +666,17 @@ The optional local, gitignored `config/pipeline-spend` presence flag opts this h
 When the flag is absent, teardown skips recording and the recorder exits before reading task metadata, no-mistakes state, or the spend ledger.
 An existing ledger is left untouched while recording is disabled.
 
+## Task knowledge feed (config/task-feed.json)
+
+The optional local, gitignored `config/task-feed.json` opts this home into turning every finished ship and scout task into one card in a RAG knowledge base.
+While it exists, new briefs ask the worker for the card (`.agents/skills/task-card/SKILL.md`), teardown queues the task's inputs, and a registered `check` feeds the queue.
+No script in the feed calls a model API.
+Its `graph` command adds linked ticket, pull or merge request, and project cards built from forge fields and exported tracker fields.
+When it is absent, briefs, teardown, and the feeder do nothing new.
+`bin/fm-task-feed.sh`'s header owns the file's fields, the commands, the check registration, and the delivery guarantees.
+A secondmate home needs its own file for its briefs and teardown to take part, while the parent home's `sweep` reads its finished tasks either way.
+The file is not inherited by secondmate homes.
+
 ## Turn-end pane-churn absorb (config/turnend-churn-absorb)
 
 The optional local, gitignored `config/turnend-churn-absorb` presence flag opts this home into a default-off third form of positive work evidence in watcher triage.
