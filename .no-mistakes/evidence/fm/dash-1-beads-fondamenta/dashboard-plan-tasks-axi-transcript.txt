@@ -1,0 +1,406 @@
+## S1 main home: epic/story/task with key lines (Jira-key ids)
+$ [main home] fm-tasks-axi.sh add GOP-970 Dashboard epic --kind epic --repo firstmate --body target: 2027-01-15
+commitment: promised to ACME in the 12/01 steering call
+tickets: SUP-1, SUP-2
+ok: added GOP-970 (epic, repo firstmate) -> Queued
+task:
+  id: GOP-970
+  title: Dashboard epic
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: epic
+  repo: firstmate
+  priority: "-"
+  created: 2026-12-05
+  closed: "-"
+  deps: none
+  links: none
+  body: "target: 2027-01-15\ncommitment: promised to ACME in the 12/01 steering call\ntickets: SUP-1, SUP-2"
+help[2]:
+  - Run `tasks-axi start GOP-970` to move it to in flight
+  - Run `tasks-axi block GOP-970 --by <other>` to record a dependency
+[exit 0]
+$ [main home] fm-tasks-axi.sh add GOP-971 Plan in backlog story --kind story --repo firstmate --body parent: GOP-970
+target: 2026-12-20
+commitment: promised to captain in Q73
+ok: added GOP-971 (story, repo firstmate) -> Queued
+task:
+  id: GOP-971
+  title: Plan in backlog story
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: story
+  repo: firstmate
+  priority: "-"
+  created: 2026-12-05
+  closed: "-"
+  deps: none
+  links: none
+  body: "parent: GOP-970\ntarget: 2026-12-20\ncommitment: promised to captain in Q73"
+help[2]:
+  - Run `tasks-axi start GOP-971` to move it to in flight
+  - Run `tasks-axi block GOP-971 --by <other>` to record a dependency
+[exit 0]
+$ [main home] fm-tasks-axi.sh add GOP-972 Define convention task --kind task --repo firstmate --body parent: GOP-971
+tickets: SUP-9 --blocked-by GOP-971
+ok: added GOP-972 (task, repo firstmate) -> Queued
+task:
+  id: GOP-972
+  title: Define convention task
+  state: queued
+  blocked: yes
+  blocked_by: GOP-971
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: task
+  repo: firstmate
+  priority: "-"
+  created: 2026-12-05
+  closed: "-"
+  deps: "blocked-by:GOP-971"
+  links: none
+  body: "parent: GOP-971\ntickets: SUP-9"
+help[2]:
+  - Run `tasks-axi start GOP-972` to move it to in flight
+  - Run `tasks-axi block GOP-972 --by <other>` to record a dependency
+[exit 0]
+$ [main home] fm-tasks-axi.sh add fm-ship-a1 existing ship item --kind ship --repo firstmate
+ok: added fm-ship-a1 (ship, repo firstmate) -> Queued
+task:
+  id: fm-ship-a1
+  title: existing ship item
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: ship
+  repo: firstmate
+  priority: "-"
+  created: 2026-12-05
+  closed: "-"
+  deps: none
+  links: none
+  body: ""
+help[2]:
+  - Run `tasks-axi start fm-ship-a1` to move it to in flight
+  - Run `tasks-axi block fm-ship-a1 --by <other>` to record a dependency
+[exit 0]
+## S2 existing ship item joins plan via parent line, keeps kind
+$ [main home] fm-tasks-axi.sh update fm-ship-a1 --body parent: GOP-971
+ok: updated fm-ship-a1 (body)
+task:
+  id: fm-ship-a1
+  title: existing ship item
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: ship
+  repo: firstmate
+  priority: "-"
+  created: 2026-12-05
+  closed: "-"
+  deps: none
+  links: none
+  body: "parent: GOP-971"
+help[1]:
+  - Run `tasks-axi show fm-ship-a1 --full` to see the result
+[exit 0]
+$ [main home] fm-tasks-axi.sh list --fields body,blocked_by
+count: 4
+tasks[4]{id,state,kind,repo,title,body,blocked_by}:
+  GOP-970,queued,epic,firstmate,Dashboard epic,"target: 2027-01-15\ncommitment: promised to ACME in the 12/01 steering call\ntickets: SUP-1, SUP-2",none
+  GOP-971,queued,story,firstmate,Plan in backlog story,"parent: GOP-970\ntarget: 2026-12-20\ncommitment: promised to captain in Q73",none
+  GOP-972,queued,task,firstmate,Define convention task,"parent: GOP-971\ntickets: SUP-9",GOP-971
+  fm-ship-a1,queued,ship,firstmate,existing ship item,"parent: GOP-971",none
+help[2]:
+  - Run `tasks-axi show <id>` for full notes on a task
+  - Run `tasks-axi ready` to see unblocked queued work
+[exit 0]
+## S3 read key lines of a level
+$ [main home] fm-tasks-axi.sh list --kind epic --fields body
+count: 1
+tasks[1]{id,state,kind,repo,title,body}:
+  GOP-970,queued,epic,firstmate,Dashboard epic,"target: 2027-01-15\ncommitment: promised to ACME in the 12/01 steering call\ntickets: SUP-1, SUP-2"
+help[1]:
+  - Run `tasks-axi show <id>` for full notes on a task
+[exit 0]
+$ [main home] fm-tasks-axi.sh list --kind story --repo firstmate --fields body
+count: 1
+tasks[1]{id,state,kind,repo,title,body}:
+  GOP-971,queued,story,firstmate,Plan in backlog story,"parent: GOP-970\ntarget: 2026-12-20\ncommitment: promised to captain in Q73"
+help[1]:
+  - Run `tasks-axi show <id>` for full notes on a task
+[exit 0]
+## S4 item without kind reported as task
+$ [main home] fm-tasks-axi.sh add GOP-973 no kind given --body parent: GOP-971
+ok: added GOP-973 -> Queued
+task:
+  id: GOP-973
+  title: no kind given
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: task
+  repo: "-"
+  priority: "-"
+  created: 2026-12-05
+  closed: "-"
+  deps: none
+  links: none
+  body: "parent: GOP-971"
+help[2]:
+  - Run `tasks-axi start GOP-973` to move it to in flight
+  - Run `tasks-axi block GOP-973 --by <other>` to record a dependency
+[exit 0]
+$ [main home] fm-tasks-axi.sh show GOP-973
+task:
+  id: GOP-973
+  title: no kind given
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: task
+  repo: "-"
+  priority: "-"
+  created: 2026-12-05
+  closed: "-"
+  deps: none
+  links: none
+  body: "parent: GOP-971"
+[exit 0]
+## S5 adversarial: duplicate id refused within one backlog; case-sensitive ids
+$ [main home] fm-tasks-axi.sh add GOP-970 dup --kind epic
+ok: add GOP-970 already exists -> Queued
+already: true
+task:
+  id: GOP-970
+  title: Dashboard epic
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: epic
+  repo: firstmate
+  priority: "-"
+  created: 2026-12-05
+  closed: "-"
+  deps: none
+  links: none
+  body: "target: 2027-01-15\ncommitment: promised to ACME in the 12/01 steering call\ntickets: SUP-1, SUP-2"
+help[2]:
+  - Run `tasks-axi start GOP-970` to move it to in flight
+  - Run `tasks-axi block GOP-970 --by <other>` to record a dependency
+[exit 0]
+$ [main home] fm-tasks-axi.sh add gop-970 lowercase variant --kind epic
+ok: added gop-970 (epic) -> Queued
+task:
+  id: gop-970
+  title: lowercase variant
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: epic
+  repo: "-"
+  priority: "-"
+  created: 2026-12-05
+  closed: "-"
+  deps: none
+  links: none
+  body: ""
+help[2]:
+  - Run `tasks-axi start gop-970` to move it to in flight
+  - Run `tasks-axi block gop-970 --by <other>` to record a dependency
+[exit 0]
+$ [main home] fm-tasks-axi.sh list --kind epic
+count: 2
+tasks[2]{id,state,kind,repo,title}:
+  GOP-970,queued,epic,firstmate,Dashboard epic
+  gop-970,queued,epic,"-",lowercase variant
+help[1]:
+  - Run `tasks-axi show <id>` for full notes on a task
+[exit 0]
+## S6 secondmate home keeps its own items; duplicate across homes not refused
+$ [sm home] fm-tasks-axi.sh add SW-98 secondmate story --kind story --repo other --body parent: GOP-970
+target: 2027-02-01
+commitment: to Beta in email 11/30
+ok: added SW-98 (story, repo other) -> Queued
+task:
+  id: SW-98
+  title: secondmate story
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: story
+  repo: other
+  priority: "-"
+  created: 2026-12-05
+  closed: "-"
+  deps: none
+  links: none
+  body: "parent: GOP-970\ntarget: 2027-02-01\ncommitment: to Beta in email 11/30"
+help[2]:
+  - Run `tasks-axi start SW-98` to move it to in flight
+  - Run `tasks-axi block SW-98 --by <other>` to record a dependency
+[exit 0]
+$ [sm home] fm-tasks-axi.sh add GOP-970 same id in other home --kind epic
+ok: added GOP-970 (epic) -> Queued
+task:
+  id: GOP-970
+  title: same id in other home
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: epic
+  repo: "-"
+  priority: "-"
+  created: 2026-12-05
+  closed: "-"
+  deps: none
+  links: none
+  body: ""
+help[2]:
+  - Run `tasks-axi start GOP-970` to move it to in flight
+  - Run `tasks-axi block GOP-970 --by <other>` to record a dependency
+[exit 0]
+$ [sm home] fm-tasks-axi.sh list --fields body
+count: 2
+tasks[2]{id,state,kind,repo,title,body}:
+  SW-98,queued,story,other,secondmate story,"parent: GOP-970\ntarget: 2027-02-01\ncommitment: to Beta in email 11/30"
+  GOP-970,queued,epic,"-",same id in other home,""
+help[2]:
+  - Run `tasks-axi show <id>` for full notes on a task
+  - Run `tasks-axi ready` to see unblocked queued work
+[exit 0]
+$ [main home] fm-tasks-axi.sh list --kind story --fields body
+count: 1
+tasks[1]{id,state,kind,repo,title,body}:
+  GOP-971,queued,story,firstmate,Plan in backlog story,"parent: GOP-970\ntarget: 2026-12-20\ncommitment: promised to captain in Q73"
+help[1]:
+  - Run `tasks-axi show <id>` for full notes on a task
+[exit 0]
+## S7 last key line wins after captain decision written above body
+$ [main home] fm-tasks-axi.sh update GOP-971 --body Captain decision 12/05: move target, was "target: 2026-12-20"
+target: 2026-12-20
+target: 2027-01-10
+commitment: promised to captain in Q73
+parent: GOP-970
+ok: updated GOP-971 (body)
+task:
+  id: GOP-971
+  title: Plan in backlog story
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: story
+  repo: firstmate
+  priority: "-"
+  created: 2026-12-05
+  closed: "-"
+  deps: none
+  links: none
+  body: "Captain decision 12/05: move target, was \"target: 2026-12-20\"\ntarget: 2026-12-20\ntarget: 2027-01-10\ncommitment: promised to captain in Q73\nparent: GOP-970"
+help[1]:
+  - Run `tasks-axi show GOP-971 --full` to see the result
+[exit 0]
+$ [main home] fm-tasks-axi.sh show GOP-971 --full
+task:
+  id: GOP-971
+  title: Plan in backlog story
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: story
+  repo: firstmate
+  priority: "-"
+  created: 2026-12-05
+  closed: "-"
+  deps: none
+  links: none
+  body: "Captain decision 12/05: move target, was \"target: 2026-12-20\"\ntarget: 2026-12-20\ntarget: 2027-01-10\ncommitment: promised to captain in Q73\nparent: GOP-970"
+[exit 0]
+## backlog files
+### main data/backlog.md
+# Backlog
+
+## In flight
+## Queued
+- [ ] GOP-970 - Dashboard epic (repo: firstmate) (kind: epic) (since 2026-12-05)
+  target: 2027-01-15
+  commitment: promised to ACME in the 12/01 steering call
+  tickets: SUP-1, SUP-2
+- [ ] GOP-971 - Plan in backlog story (repo: firstmate) (kind: story) (since 2026-12-05)
+  Captain decision 12/05: move target, was "target: 2026-12-20"
+  target: 2026-12-20
+  target: 2027-01-10
+  commitment: promised to captain in Q73
+  parent: GOP-970
+- [ ] GOP-972 - Define convention task blocked-by: GOP-971 (repo: firstmate) (kind: task) (since 2026-12-05)
+  parent: GOP-971
+  tickets: SUP-9
+- [ ] fm-ship-a1 - existing ship item (repo: firstmate) (kind: ship) (since 2026-12-05)
+  parent: GOP-971
+- [ ] GOP-973 - no kind given (since 2026-12-05)
+  parent: GOP-971
+- [ ] gop-970 - lowercase variant (kind: epic) (since 2026-12-05)
+## Done
+### secondmate data/backlog.md
+# Backlog
+
+## In flight
+## Queued
+- [ ] SW-98 - secondmate story (repo: other) (kind: story) (since 2026-12-05)
+  parent: GOP-970
+  target: 2027-02-01
+  commitment: to Beta in email 11/30
+- [ ] GOP-970 - same id in other home (kind: epic) (since 2026-12-05)
+## Done
