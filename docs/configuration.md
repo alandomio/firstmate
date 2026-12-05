@@ -411,6 +411,38 @@ Run every routine Firstmate backlog command through [`bin/fm-tasks-axi.sh`](../b
 Like lifecycle transitions, it addresses this home's backlog and archive from any working directory.
 Bootstrap reports a code-root `data/backlog.md` or `data/done-archive.md` that is not this home's own file as a `BACKLOG_RECONCILE: code-root ...` line, even in a read-only session.
 
+### Dashboard plan
+
+The dashboard plan is ordinary items in the main home's backlog, written with fields tasks-axi already stores.
+[`backlog-management`](../.agents/skills/backlog-management/SKILL.md) owns when to file and move them.
+
+| Level | Marked by | Key lines it may carry |
+| --- | --- | --- |
+| Epic | `--kind epic` | `target`, `commitment`, `tickets` |
+| Story | `--kind story` | `parent` (an epic), `target`, `commitment`, `tickets` |
+| Task | a `parent` line naming a story; filed with `--kind task` | `parent`, `tickets` |
+
+tasks-axi reports `task` for any item without a kind, so the `parent` line, not the kind, puts a task in the plan.
+An existing `ship` or `scout` item joins the plan by gaining a `parent` line and keeps its kind.
+The project is `--repo`, and ordering between items is `--blocked-by`; `parent` alone carries the hierarchy.
+
+Key lines are body lines starting at the first character of the line:
+
+```text
+parent: <id>
+target: YYYY-MM-DD
+commitment: <one line: who the date was promised to, and where>
+tickets: <support ticket ids, comma-separated>
+```
+
+Every key is optional except a task's and a story's `parent`.
+`commitment` accompanies `target`.
+The plan carries no hour estimates.
+A reader takes the last line starting with each key, because a recorded captain decision is written above the existing body and may quote such a line.
+
+`tasks-axi list --kind epic --fields body` (also `--repo <name>`) reads the key lines of a level.
+`list` covers only the live backlog: a closed item pruned past `done_keep` is in `data/done-archive.md`, so a reader resolving a `parent` or a story's progress reads that file too.
+
 ## Runtime backend (config/backend / FM_BACKEND)
 
 For spawn-capable adapters, the runtime session-provider backend controls where task windows/endpoints are created, captured, sent to, watched, and killed.

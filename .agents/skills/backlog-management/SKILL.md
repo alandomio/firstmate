@@ -20,6 +20,21 @@ Captain calls discovered by investigations or visual reviews follow `captain-hol
 When the automatic transition gate applies, dispatch and completion move the item themselves - `bin/fm-spawn.sh` and `bin/fm-teardown.sh` own those transitions and refuse rather than report success without them - so what remains yours is filing the item before dispatch, recording decisions, and keeping notes current; `docs/configuration.md` owns gate applicability and the manual-backend exception.
 `secondmate-provisioning` and `bin/fm-backlog-handoff.sh` own cross-home handoff safety.
 
+## Dashboard plan
+
+[`docs/configuration.md`](../../../docs/configuration.md#dashboard-plan) owns the format of epics, stories, and tasks.
+Plan items live in the main home's backlog only, including those whose work a secondmate runs, and are never handed off.
+To change a key line, inspect the body, then replace it as a whole with every other line preserved.
+
+For a plan task routed to a secondmate:
+
+1. Hold it in the main home with `bin/fm-tasks-axi.sh hold <id> --kind external --reason "running in secondmate <secondmate-id>"`, so the main home cannot dispatch it too.
+2. Have the secondmate file its execution item under the same id, which is how the two are matched.
+3. When the secondmate reports it finished, close the main item with `done` and the same artifact link.
+   If the work comes back unfinished, `unhold` it.
+
+An item already held for the captain keeps that hold until it is answered, and is routed afterwards.
+
 ## Re-evaluating queued work
 
 Re-evaluate queued work after every teardown and heartbeat, and also after a recorded PR-ready handoff when `config/project-capacity` caps that project, dispatching items only when dependencies, time gates, and project capacity have cleared.
