@@ -29,7 +29,7 @@
 {{end}}
 
 {{if .Data.Closed}}
-<details class="chiusi">
+<details class="chiusi" id="chiusi">
 <summary><h2>Chiusi · {{len .Data.Closed}}</h2></summary>
 {{range .Data.Closed}}
 {{if eq .Level "epic"}}{{template "epic" (args . $.Data.Status)}}{{else}}<section class="box epic">{{if eq .Level "story"}}{{template "story" (args . $.Data.Status)}}{{else}}{{template "leaf" (args . $.Data.Status)}}{{end}}</section>{{end}}

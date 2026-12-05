@@ -13,3 +13,17 @@
     try { localStorage.setItem("tema", root.dataset.theme); } catch (e) {}
   });
 })();
+
+// The periodic refresh keeps the sections the reader has opened.
+(function () {
+  var open = [];
+  addEventListener("htmx:beforeSwap", function () {
+    open = Array.prototype.map.call(document.querySelectorAll("details[id][open]"), function (d) { return d.id; });
+  });
+  addEventListener("htmx:afterSwap", function () {
+    open.forEach(function (id) {
+      var d = document.getElementById(id);
+      if (d) d.open = true;
+    });
+  });
+})();
