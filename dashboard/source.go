@@ -24,6 +24,7 @@ const (
 	listFields    = "blocked_by,body,priority,created,closed,held,hold_kind,hold_reason,hold_until,links"
 	archiveFields = "blocked_by,body,priority,created,closed,links"
 	parallelism   = 8
+	foldWidth     = 2 // folds stay few, so ordinary reads keep the other slots
 	readTimeout   = 30 * time.Second
 	foldTimeout   = 3 * time.Minute // a long status log folds slowly
 )
@@ -163,7 +164,11 @@ func run(ctx context.Context, dir string, env []string, name string, args ...str
 
 func runFor(ctx context.Context, limit time.Duration, dir string, env []string, name string, args ...string) (string, error) {
 	// One shared limit, so concurrent homes do not multiply the process count.
-	processes <- struct{}{}
+	select {
+	case processes <- struct{}{}:
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
 	defer func() { <-processes }()
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
@@ -258,7 +263,7 @@ func (s *Source) read(ctx context.Context, home string, archived bool, fields st
 	}
 	items := make([]Item, len(rows))
 	errs := make([]error, len(rows))
-	forEach(len(rows), func(i int) {
+	forEach(parallelism, len(rows), func(i int) {
 		row := rows[i]
 		// A captain card shows its whole title too.
 		cutTitle := row["hold_kind"] == "captain" && truncationHint.MatchString(row["title"])
@@ -372,9 +377,9 @@ func repoName(repo string) string {
 	return repo
 }
 
-func forEach(n int, fn func(int)) {
+func forEach(width, n int, fn func(int)) {
 	var wg sync.WaitGroup
-	slots := make(chan struct{}, parallelism)
+	slots := make(chan struct{}, width)
 	for i := range n {
 		slots <- struct{}{}
 		wg.Go(func() {
@@ -421,7 +426,7 @@ func (s *Source) runs(ctx context.Context, h Home) ([]Run, error) {
 	}
 	script := filepath.Join(s.Root, "bin", "fm-crew-state.sh")
 	env := homeEnv(h.Path)
-	forEach(len(runs), func(i int) {
+	forEach(parallelism, len(runs), func(i int) {
 		runs[i].State = "unknown"
 		out, err := run(ctx, h.Path, env, script, runs[i].ID)
 		if err != nil {

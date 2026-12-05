@@ -317,7 +317,7 @@ func (s *Source) Decisions(ctx context.Context, homes []Home) ([]Decision, []str
 	}
 	found := make([][]Decision, len(logs))
 	errs := make([]error, len(logs))
-	forEach(len(logs), func(i int) {
+	forEach(foldWidth, len(logs), func(i int) {
 		found[i], errs[i] = s.foldLog(ctx, logs[i].home, logs[i].path)
 	})
 	var out []Decision
