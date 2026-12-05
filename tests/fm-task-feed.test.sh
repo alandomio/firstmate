@@ -215,7 +215,7 @@ test_graph_links_tickets_requests_and_tasks_and_updates_on_change() {
   jq '.graph = {gitlab: ["g/WebApp"], project_of: {WebApp: "demo"}, ticket_prefixes: ["GOP"]}' \
     "$d/home/config/task-feed.json" > "$d/config.tmp"
   mv "$d/config.tmp" "$d/home/config/task-feed.json"
-  printf '[{"key":"GOP-7","summary":"Importer breaks","status":"In progress","updated":null}]\n' \
+  printf '[{"key":"GOP-7","summary":"Importer breaks","status":"In progress","updated":null,"description":{"type":"doc"}}]\n' \
     > "$d/home/data/task-feed/tickets/a.json"
   cat > "$d/bin/glab" <<'SH'
 #!/usr/bin/env bash
@@ -249,6 +249,20 @@ SH
   pass 'graph links tickets, requests, and projects and rewrites only changed cards'
 }
 
+test_graph_forge_failure_is_reported_by_check() {
+  local d
+  d=$(make_home graphfail)
+  mkdir -p "$d/bin"
+  jq '.graph = {gitlab: ["g/WebApp"]}' "$d/home/config/task-feed.json" > "$d/config.tmp"
+  mv "$d/config.tmp" "$d/home/config/task-feed.json"
+  printf '#!/usr/bin/env bash\necho "401 Unauthorized" >&2\nexit 1\n' > "$d/bin/glab"
+  chmod +x "$d/bin/glab"
+  PATH="$d/bin:$PATH" feed "$d" graph --apply >/dev/null && fail 'a failed graph run must exit non-zero'
+  assert_contains "$(feed "$d" check)" 'graph not yet in the knowledge base, will retry' \
+    'a failed graph run was not surfaced'
+  pass 'a graph run that fails at the forge is reported by check'
+}
+
 test_task_card_links_the_configured_ticket_prefixes_only() {
   local d
   d=$(make_home prefixes)
@@ -273,8 +287,8 @@ test_bad_card_date_does_not_stop_the_feed() {
   sed -i 's/^Date: .*/Date: 2026-02-30/' "$d/home/data/t7/portolano.md"
   make_task "$d/home" t8
   card "$d/home" t8
-  assert_not_contains "$(feed "$d" check)" 'check failed' 'a bad card date broke check'
   feed "$d" drain >/dev/null
+  assert_not_contains "$(feed "$d" check)" 'check failed' 'a bad card date broke check'
   assert_equals "$(date +%F)" "$(cards "$d" '."task-report-main-t7".meta.document_date')" \
     'a bad card date did not fall back to the file date'
   assert_contains "$(cards "$d" '."task-report-main-t8".text')" 'worker words' 'a sibling task was not fed'
@@ -318,6 +332,7 @@ test_rerun_updates_the_same_card
 test_sweep_finds_finished_tasks_in_every_local_home
 test_backfill_dry_run_counts_missing_cards_and_sends_nothing
 test_graph_links_tickets_requests_and_tasks_and_updates_on_change
+test_graph_forge_failure_is_reported_by_check
 test_task_card_links_the_configured_ticket_prefixes_only
 test_bad_card_date_does_not_stop_the_feed
 test_check_asks_for_stale_ticket_exports_once_per_interval

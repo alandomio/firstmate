@@ -570,7 +570,7 @@ def tickets_stale(home):
         pass
     since = (dt.date.fromtimestamp(newest).isoformat() if newest else config.get("since")
              or (dt.date.today() - dt.timedelta(days=60)).isoformat())
-    target = os.path.join(exports, dt.date.today().isoformat() + ".json")
+    target = os.path.join(exports, dt.datetime.now().strftime("%Y-%m-%dT%H%M%S") + ".json")
     return (f"task-feed: ticket exports are stale: export the {', '.join(prefixes)} tickets "
             f"changed since {since} through the tracker connector into {target} "
             "(format in the bin/fm-task-feed.sh header)")

@@ -76,8 +76,9 @@ def exported_tickets(home):
     files = glob.glob(os.path.join(home.dir, "tickets", "*.json"))
     for path in sorted(files, key=os.path.getmtime):
         for item in feed.read_json(path, []):
-            if isinstance(item, dict) and item.get("key"):
-                tickets[item["key"]] = {**tickets.get(item["key"], {}), **item}
+            if isinstance(item, dict) and isinstance(item.get("key"), str) and item["key"]:
+                fields = {name: value for name, value in item.items() if isinstance(value, str)}
+                tickets[item["key"]] = {**tickets.get(item["key"], {}), **fields}
     return tickets
 
 
@@ -160,14 +161,23 @@ def digest(card):
 
 def run(home, days, apply):
     if not apply:
-        return sync(home, days, apply)
+        sync(home, days, apply)
+        return 0
     os.makedirs(home.dir, mode=0o700, exist_ok=True)
     with open(os.path.join(home.dir, "graph.lock"), "w") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
             return 0
-        return sync(home, days, apply)
+        try:
+            sync(home, days, apply)
+        except Exception as error:  # noqa: BLE001 - unwritten cards are retried on the next run
+            cause = feed.flatten(error)
+            feed.note_failure(home, "graph", cause)
+            print(f"failed: {type(cause).__name__}: {cause}")
+            return 1
+        feed.clear_failure(home, "graph")
+        return 0
 
 
 def sync(home, days, apply):
@@ -189,10 +199,10 @@ def sync(home, days, apply):
         for card in changed:
             print(card["slug"])
         print("dry run: nothing sent")
-        return 0
+        return
     feed.write_json(implemented_file, implemented)
     if not changed:
-        return 0
+        return
     portolano = feed.Portolano(config)
 
     async def work():
@@ -201,12 +211,4 @@ def sync(home, days, apply):
             written[card["slug"]] = digest(card)
             feed.write_json(state_file, written)
 
-    try:
-        asyncio.run(portolano.session(work))
-    except Exception as error:  # noqa: BLE001 - unwritten cards are retried on the next run
-        cause = feed.flatten(error)
-        feed.note_failure(home, "graph", cause)
-        print(f"failed: {type(cause).__name__}: {cause}")
-        return 1
-    feed.clear_failure(home, "graph")
-    return 0
+    asyncio.run(portolano.session(work))
