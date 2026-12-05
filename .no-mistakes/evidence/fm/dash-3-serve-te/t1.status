@@ -1,0 +1,3 @@
+working [at=1796484159]: build in corso
+needs-decision [key=api-shape] [at=1796484259]: Che forma diamo alla API? Opzioni: (1) REST con JSON (2) RPC con protobuf. Raccomandazione: (1), i client esistenti parlano già JSON.
+resolved [key=api-shape] [at=1796484319]: answered: Risposta del capitano (dalla dashboard): opzione 1: REST con JSON

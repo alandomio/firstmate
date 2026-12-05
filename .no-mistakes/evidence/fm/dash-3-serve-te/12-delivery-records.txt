@@ -1,0 +1,60 @@
+# backlog.md
+# Backlog
+
+## In flight
+## Queued
+- [ ] t1 - Forma della API (repo: sample) (kind: ship) (since 2026-12-05)
+## Done
+- [x] deploy-choice - Scegli la finestra di deploy (repo: sample) (kind: captain) (done 2026-12-05) (hold: fm-hold-v1:UXVhbGUgZmluZXN0cmEgZGkgZGVwbG95IHVzaWFtbz8gT3B6aW9uaTogKDEpIHN0YW5vdHRlIGFsbGUgMjMgKDIpIGRvbWFuaSBtYXR0aW5hIGFsbGUgNy4gUmFjY29tYW5kYXppb25lOiAoMiksIG1lbm8gdHJhZmZpY28u) (hold-kind: captain)
+  Resolution recorded by fm-captain-hold.
+  Decision digest: c2aea3ecebddbbf892cdee0e69e0f48212f1c480ef559420b434ff46f516ca5b
+  Resolution mode: answered
+
+  Captain decision:
+  Risposta del capitano (dalla dashboard): Domani alle 7, ma avvisa il supporto prima
+
+# firstmate inbox notes
+id=1796484322-RbeNgi
+at=2026-12-05T15:25:22Z
+source=text
+announce_marker=1
+request_id=dashboard-3ff5a0a29dfa268b9e7bcf2f42d87073
+--
+Dashboard, coda Serve te: risposta registrata per t1 [key=api-shape] (casa principale).
+Risposta del capitano (dalla dashboard): opzione 1: REST con JSON
+id=1796484407-pIFgKh
+at=2026-12-05T15:26:47Z
+source=text
+announce_marker=1
+request_id=dashboard-58d207b9e69e5fa7b511df00a0d75fc1
+--
+Dashboard, coda Serve te: decisione registrata per deploy-choice (casa principale).
+Risposta del capitano (dalla dashboard): Domani alle 7, ma avvisa il supporto prima
+id=1796484437-WOypyn
+at=2026-12-05T15:27:17Z
+source=text
+announce_marker=1
+request_id=dashboard-ef12a065b59dce2bec8d1f50bd78a9f8
+--
+Dashboard, coda Serve te: risposta registrata per t2 [key=creds] (casa principale).
+Risposta del capitano (dalla dashboard): chiusa senza risposta: non più rilevante.
+# worker t1 inbox record
+schema=fm-task-inbox.v1
+at=2026-12-05T15:25:19Z
+--
+Risposta del capitano (dalla dashboard): opzione 1: REST con JSON
+# dashboard log (first run)
+2026/12/05 16:24:30 dashboard on http://100.92.239.38:18787, home /tmp/fm-lab.rVxkbj
+2026/12/05 16:24:31 data read in 200ms, 0 warnings
+2026/12/05 16:24:31 2 open decisions read in 100ms, 0 warnings
+2026/12/05 16:25:22 answer to s:principale:t1:api-shape: delivered=true err=<nil>
+2026/12/05 16:25:44 1 open decisions read in 200ms, 0 warnings
+2026/12/05 16:25:44 data read in 300ms, 0 warnings
+2026/12/05 16:26:47 answer to h:principale:deploy-choice: delivered=true err=<nil>
+2026/12/05 16:26:51 1 open decisions read in 100ms, 0 warnings
+2026/12/05 16:26:51 data read in 500ms, 0 warnings
+2026/12/05 16:27:17 answer to s:principale:t2:creds: delivered=true err=<nil>
+2026/12/05 16:27:26 1 open decisions read in 200ms, 0 warnings
+2026/12/05 16:27:26 data read in 300ms, 0 warnings
+2026/12/05 16:28:27 1 open decisions read in 200ms, 0 warnings
+2026/12/05 16:28:27 data read in 300ms, 0 warnings

@@ -1,0 +1,25 @@
+## A. no csrf token
+richiesta rifiutata: ricarica la pagina Serve te e riprova
+ -> HTTP 403
+## B. wrong csrf token
+richiesta rifiutata: ricarica la pagina Serve te e riprova
+ -> HTTP 403
+## C. right token, cross-site request (Sec-Fetch-Site: cross-site)
+richiesta rifiutata: ricarica la pagina Serve te e riprova
+ -> HTTP 403
+## D. right token, foreign Origin
+richiesta rifiutata: ricarica la pagina Serve te e riprova
+ -> HTTP 403
+## E. stale version
+la domanda è cambiata o è già chiusa: nulla è stato inviato, ricarica la pagina
+ -> HTTP 409
+## F. unknown option label
+scelta non riconosciuta
+ -> HTTP 400
+## G. empty free text
+scrivi una risposta prima di inviare
+ -> HTTP 400
+## t2.status after A-G (must be unchanged, no resolved line)
+blocked [key=creds] [at=1796484259]: Mi serve il nome del bucket S3 di staging, quale uso?
+t2.meta
+t2.status

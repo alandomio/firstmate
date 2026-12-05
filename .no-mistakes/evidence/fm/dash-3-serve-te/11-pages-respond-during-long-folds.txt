@@ -1,0 +1,9 @@
+t+0s folds_running=5  task-page: 200 0.248816s  board: 200 0.001521s  serve-te: 200 0.003279s
+t+5s folds_running=4  task-page: 200 0.318907s  board: 200 0.001157s  serve-te: 200 0.000674s
+t+9s folds_running=4  task-page: 200 0.268483s  board: 200 0.000936s  serve-te: 200 0.000790s
+t+14s folds_running=4  task-page: 200 0.370423s  board: 200 0.001525s  serve-te: 200 0.001549s
+t+18s folds_running=4  task-page: 200 0.303149s  board: 200 0.001335s  serve-te: 200 0.000917s
+t+23s folds_running=4  task-page: 200 0.300844s  board: 200 0.001490s  serve-te: 200 0.001487s
+--- dashboard log
+2026/12/05 16:33:08 dashboard on http://100.92.239.38:18787, home /tmp/fm-lab.rVxkbj
+2026/12/05 16:33:08 data read in 400ms, 0 warnings

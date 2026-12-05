@@ -1,0 +1,4 @@
+blocked [key=creds] [at=1796484259]: Mi serve il nome del bucket S3 di staging, quale uso?
+resolved [key=creds] [at=1796484434]: answered: Risposta del capitano (dalla dashboard): chiusa senza risposta: non più rilevante.
+needs-decision [key=q2] [at=1796484446]: Rilascio la 1.4 oggi?
+needs-decision [key=q2] [at=1796484451]: Rilascio la 1.4 oggi o la 1.5 domani?
