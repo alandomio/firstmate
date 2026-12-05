@@ -454,7 +454,8 @@ A secondmate backlog keeps its own slug ids and names the key in the item body w
 
 Until the Jira exit, Jira alone issues these keys, so an item takes one only when that ticket exists.
 After the exit, only the main home mints new `GOP`, `IN`, and `SW` keys, continuing each prefix's numbering: one above the highest in the main home's backlog and archive.
-Adding an id that the backlog already holds changes nothing and exits 0, so `already: true` in the result means the number was taken and no new item was created.
+Adding an id that the live backlog already holds changes nothing and exits 0, so `already: true` in the result means the number was taken and no new item was created.
+That check does not read `data/done-archive.md`: adding an id that exists only there creates a second item with the same id, so check the archive before adding a Jira-keyed item.
 
 ## Runtime backend (config/backend / FM_BACKEND)
 
