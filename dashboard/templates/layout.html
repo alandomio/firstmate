@@ -14,12 +14,12 @@
 <header class="top">
 <b>⚓ firstmate</b>
 <nav class="main">
-<span class="soon" title="La coda arriva con il passo successivo">Serve te</span>
+<a href="/serve-te"{{if eq .Nav "serve-te"}} aria-current="page"{{end}}>Serve te</a>
 <a href="/board"{{if eq .Nav "board"}} aria-current="page"{{end}}>Board</a>
 <a href="/piano"{{if eq .Nav "piano"}} aria-current="page"{{end}}>Piano</a>
 </nav>
 <span class="sp"></span>
-<span class="mut desk">sola lettura · solo rete Tailscale</span>
+<span class="mut desk">solo rete Tailscale</span>
 <button type="button" id="tema" aria-label="Tema chiaro o scuro">◐</button>
 </header>
 <main id="main" hx-get="{{.Self}}" hx-trigger="every 30s" hx-select="#main" hx-swap="outerHTML">

@@ -24,6 +24,8 @@ const (
 	listFields    = "blocked_by,body,priority,created,closed,held,hold_kind,hold_reason,hold_until,links"
 	archiveFields = "blocked_by,body,priority,created,closed,links"
 	parallelism   = 8
+	readTimeout   = 30 * time.Second
+	foldTimeout   = 3 * time.Minute // a long status log folds slowly
 )
 
 var (
@@ -44,6 +46,7 @@ type Source struct {
 
 	mu    sync.Mutex
 	cache map[string]map[string]string // full records of items list truncates
+	folds map[string]foldedLog         // open decisions per status log
 }
 
 func (s *Source) Load(ctx context.Context) *Snapshot {
@@ -155,10 +158,14 @@ func homeEnv(home string) []string {
 }
 
 func run(ctx context.Context, dir string, env []string, name string, args ...string) (string, error) {
+	return runFor(ctx, readTimeout, dir, env, name, args...)
+}
+
+func runFor(ctx context.Context, limit time.Duration, dir string, env []string, name string, args ...string) (string, error) {
 	// One shared limit, so concurrent homes do not multiply the process count.
 	processes <- struct{}{}
 	defer func() { <-processes }()
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir, cmd.Env = dir, env
@@ -253,13 +260,18 @@ func (s *Source) read(ctx context.Context, home string, archived bool, fields st
 	errs := make([]error, len(rows))
 	forEach(len(rows), func(i int) {
 		row := rows[i]
-		if truncationHint.MatchString(row["body"]) {
+		// A captain card shows its whole title too.
+		cutTitle := row["hold_kind"] == "captain" && truncationHint.MatchString(row["title"])
+		if cutTitle || truncationHint.MatchString(row["body"]) {
 			full, err := s.full(ctx, r, row)
 			if err != nil {
 				errs[i] = err
 				row["body"] = truncationHint.ReplaceAllString(row["body"], "…")
 			} else {
 				row["body"] = full["body"]
+				if cutTitle {
+					row["title"] = full["title"]
+				}
 			}
 		}
 		items[i] = itemFrom(home, archived, row)

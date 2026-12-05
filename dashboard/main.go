@@ -1,5 +1,6 @@
-// Command dashboard serves a read-only view of firstmate's plan and executions
-// on this machine's Tailscale address. Start it with bin/fm-dashboard.sh.
+// Command dashboard serves firstmate's plan, executions and open captain
+// decisions on this machine's Tailscale address. Its only write is relaying an
+// answer (answer.go). Start it with bin/fm-dashboard.sh.
 package main
 
 import (
@@ -88,7 +89,8 @@ func serve(root, home string, port int) error {
 	if err != nil {
 		return err
 	}
-	log.Printf("dashboard (read-only) on http://%s, home %s", listener.Addr(), home)
-	go server.snapshot() // warm up so the first visit is quick
+	log.Printf("dashboard on http://%s, home %s", listener.Addr(), home)
+	// Warm up so the first visit is quick.
+	go func() { server.foldedDecisions(server.snapshot().Homes) }()
 	return (&http.Server{Handler: server.Handler(), ReadHeaderTimeout: 10 * time.Second}).Serve(listener)
 }

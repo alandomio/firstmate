@@ -197,3 +197,11 @@ func TestChangeLinks(t *testing.T) {
 		}
 	}
 }
+
+func (f fixedLoader) Decisions(context.Context, []Home) ([]Decision, []string) { return nil, nil }
+func (f fixedLoader) Pipeline(context.Context, Home, string) (*Pipeline, error) {
+	return nil, nil
+}
+func (f fixedLoader) Answer(context.Context, *Snapshot, Ask, string) (bool, error) {
+	return true, nil
+}

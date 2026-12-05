@@ -27,3 +27,11 @@
     });
   });
 })();
+
+// A refresh would wipe an answer being typed.
+addEventListener("htmx:beforeRequest", function (event) {
+  var typing = Array.prototype.some.call(document.querySelectorAll("textarea"), function (t) {
+    return t.value.trim() !== "" || t === document.activeElement;
+  });
+  if (typing) event.preventDefault();
+});
