@@ -1,0 +1,29 @@
+## In flight
+- [ ] SW-6 - Lavoro in revisione (repo: demo) (kind: ship) (since 2026-12-05)
+- [ ] SW-3 - Leggere il backlog, con virgole e "virgolette" in un titolo abbastanza lungo da essere troncato nella lista (repo: demo) (kind: ship) (priority: 0) (since 2026-12-05)
+  parent: SW-2
+  tickets: T-1, T-2
+
+  ## Criteri
+  Prima riga.
+
+  testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova 
+
+## Queued
+- [ ] SW-1 - Dashboard di esempio (repo: demo) (kind: epic) (since 2026-12-05)
+  target: 2026-12-10
+  commitment: riunione di esempio
+
+  Una epic inventata per le prove.
+
+- [ ] SW-2 - Lettura del piano (repo: demo) (kind: story) (since 2026-12-05)
+  parent: SW-1
+  target: 2027-01-20
+- [ ] SW-4 - Pagina del piano blocked-by: SW-3 (repo: demo) (kind: task) (priority: 2) (since 2026-12-05)
+  parent: SW-2
+- [ ] SW-5 - Scelta in attesa (repo: altro) (kind: task) (since 2026-12-05) (hold: serve una risposta) (hold-kind: captain)
+  parent: SW-2
+- [ ] SW-7 - Lavoro pronto (repo: altro) (kind: ship) (priority: 1) (since 2026-12-05)
+## Done
+- [x] SW-8 - Chiuso oggi https://github.com/example/demo/pull/7 (repo: demo) (kind: task) (merged 2026-12-05)
+  parent: SW-2

@@ -1,0 +1,10 @@
+count: 8
+tasks[8]{id,state,kind,repo,title,blocked_by,body,priority,created,closed,held,hold_kind,hold_reason,hold_until,links}:
+  SW-6,in_flight,ship,demo,Lavoro in revisione,none,"","-",2026-12-05,"-",no,"-","-","-",none
+  SW-3,in_flight,ship,demo,"Leggere il backlog, con virgole e \"virgolette\" in un titolo abbastanza lungo da \n... (truncated, 107 chars total - use show SW-3 --full to see complete text)",none,"parent: SW-2\ntickets: T-1, T-2\n\n## Criteri\nPrima riga.\n\ntesto lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova tes\n... (truncated, 896 chars total - use show SW-3 --full to see complete text)",0,2026-12-05,"-",no,"-","-","-",none
+  SW-1,queued,epic,demo,Dashboard di esempio,none,"target: 2026-12-10\ncommitment: riunione di esempio\n\nUna epic inventata per le prove.","-",2026-12-05,"-",no,"-","-","-",none
+  SW-2,queued,story,demo,Lettura del piano,none,"parent: SW-1\ntarget: 2027-01-20","-",2026-12-05,"-",no,"-","-","-",none
+  SW-4,queued,task,demo,Pagina del piano,SW-3,"parent: SW-2",2,2026-12-05,"-",no,"-","-","-",none
+  SW-5,queued,task,altro,Scelta in attesa,none,"parent: SW-2","-",2026-12-05,"-",yes,captain,serve una risposta,"-",none
+  SW-7,queued,ship,altro,Lavoro pronto,none,"",1,2026-12-05,"-",no,"-","-","-",none
+  SW-8,done,task,demo,"Chiuso oggi https://github.com/example/demo/pull/7",none,"parent: SW-2","-","-",2026-12-05,no,"-","-","-","pr:https://github.com/example/demo/pull/7"
