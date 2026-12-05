@@ -194,6 +194,7 @@ type planView struct {
 	Roadmap []*Node
 	Epics   []*Node
 	Loose   []*Node
+	Closed  []*Node
 	Status  map[*Node]string
 }
 
@@ -216,8 +217,8 @@ func (s *Server) plan(w http.ResponseWriter, r *http.Request) {
 		}
 		return out
 	}
-	view := planView{Roadmap: keep(plan.Roadmap), Epics: keep(plan.Epics), Loose: keep(plan.Loose), Status: map[*Node]string{}}
-	for _, n := range plan.nodes {
+	view := planView{Roadmap: keep(plan.Roadmap), Epics: keep(plan.Epics), Loose: keep(plan.Loose), Closed: keep(plan.Closed), Status: map[*Node]string{}}
+	for _, n := range append(plan.nodes, plan.Closed...) {
 		view.Status[n] = statusOf(n.Item, runsOf(snap, n.Item), s.now())
 	}
 	p.Data = view

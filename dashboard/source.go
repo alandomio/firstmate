@@ -307,7 +307,7 @@ func (s *Source) FullItem(ctx context.Context, snap *Snapshot, it Item) (Item, e
 		if err != nil {
 			return it, err
 		}
-		it.Title, it.Body = obj["title"], obj["body"]
+		it.Title, it.Body = cleanTitle(obj["title"], it.Links), obj["body"]
 	}
 	return it, nil
 }
@@ -337,12 +337,19 @@ func itemFrom(home string, archived bool, row map[string]string) Item {
 		for _, part := range strings.Split(v, ",") {
 			if kind, url, ok := strings.Cut(part, ":"); ok {
 				it.Links = append(it.Links, Link{kind, url})
-				// tasks-axi repeats a completion link inside the title.
-				it.Title = strings.TrimSpace(strings.ReplaceAll(it.Title, " "+url, ""))
 			}
 		}
 	}
+	it.Title = cleanTitle(it.Title, it.Links)
 	return it
+}
+
+// cleanTitle drops the completion links tasks-axi repeats inside a title.
+func cleanTitle(title string, links []Link) string {
+	for _, l := range links {
+		title = strings.TrimSpace(strings.ReplaceAll(title, " "+l.URL, ""))
+	}
+	return title
 }
 
 // repoName shortens a repo recorded as an absolute checkout path.

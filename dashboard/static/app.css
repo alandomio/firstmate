@@ -56,6 +56,10 @@ h3{font-size:18px;line-height:1.35}
 .road .box.r{border-top-color:var(--red)}
 .giorno{font-size:26px;font-weight:800}
 .epic{margin-bottom:16px}
+.chiusi{margin-top:32px}
+.chiusi>summary{cursor:pointer;list-style-position:inside}
+.chiusi>summary h2{display:inline}
+.etichetta{font-size:13px;margin:16px 0 8px}
 .story{margin-top:16px}
 .tk{display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line);flex-wrap:wrap}
 .tk>.sp{min-width:170px}

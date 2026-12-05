@@ -102,6 +102,9 @@ func TestLoadFixtureHomes(t *testing.T) {
 	if err != nil || !strings.HasSuffix(full.Title, "troncato nella lista") {
 		t.Errorf("full item = %q %v", full.Title, err)
 	}
+	if full, err := source.FullItem(context.Background(), snap, items[MainHome+"/SW-8"]); err != nil || full.Title != "Chiuso oggi" {
+		t.Errorf("a completion link must not stay in the full title: %q %v", full.Title, err)
+	}
 	if len(snap.Runs) != 2 {
 		t.Fatalf("runs = %+v", snap.Runs)
 	}

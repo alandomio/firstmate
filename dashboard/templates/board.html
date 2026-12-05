@@ -25,6 +25,15 @@
 <div class="grid">
 {{range .Data.Strip}}
 <div class="box"><b>{{.ID}}</b>{{with .Project}} <span class="tag">{{.}}</span>{{end}}{{template "run" .}}</div>
-{{else}}<p class="mut">Nessuna.</p>{{end}}
+{{end}}
+{{if not (or .Data.Strip .Data.Offboard)}}<p class="mut">Nessuna.</p>{{end}}
 </div>
+{{if .Data.Offboard}}
+<p class="mut etichetta">task non sul board</p>
+<div class="grid">
+{{range .Data.Offboard}}{{$c := .}}{{range .Runs}}
+<div class="box"><b><a href="{{href $c.Home $c.ID}}">{{$c.ID}}</a></b>{{with $c.Repo}} <span class="tag">{{.}}</span>{{end}}{{template "run" .}}</div>
+{{end}}{{end}}
+</div>
+{{end}}
 {{end}}

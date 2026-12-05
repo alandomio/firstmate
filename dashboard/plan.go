@@ -147,6 +147,7 @@ func (n *Node) Risk(now time.Time) string {
 type Plan struct {
 	Epics   []*Node
 	Loose   []*Node // stories and tasks whose parent is absent or unknown
+	Closed  []*Node // finished epics, loose items and parentless items
 	Roadmap []*Node // open items with a target date, soonest first
 	nodes   []*Node
 }
@@ -174,6 +175,9 @@ func buildPlan(items []Item) *Plan {
 	for _, it := range items {
 		keys, _ := parseKeys(it.Body)
 		if !isPlanItem(it.Kind, keys) {
+			if it.State == "done" {
+				p.Closed = append(p.Closed, &Node{Item: it, Keys: keys})
+			}
 			continue
 		}
 		n := &Node{Item: it, Keys: keys}
@@ -204,9 +208,19 @@ func buildPlan(items []Item) *Plan {
 			p.Roadmap = append(p.Roadmap, n)
 		}
 	}
-	p.Epics, p.Loose = openOnly(p.Epics), openOnly(p.Loose)
+	var closedEpics, closedLoose []*Node
+	p.Epics, closedEpics = splitOpen(p.Epics)
+	p.Loose, closedLoose = splitOpen(p.Loose)
+	p.Closed = append(append(closedEpics, closedLoose...), p.Closed...)
 	order(p.Epics)
 	order(p.Loose)
+	sort.SliceStable(p.Closed, func(i, j int) bool {
+		a, b := p.Closed[i], p.Closed[j]
+		if a.Closed != b.Closed {
+			return a.Closed > b.Closed
+		}
+		return a.ID < b.ID
+	})
 	sort.SliceStable(p.Roadmap, func(i, j int) bool {
 		a, b := p.Roadmap[i], p.Roadmap[j]
 		if !a.Keys.Target.Equal(b.Keys.Target) {
@@ -217,12 +231,13 @@ func buildPlan(items []Item) *Plan {
 	return p
 }
 
-func openOnly(list []*Node) []*Node {
-	var out []*Node
+func splitOpen(list []*Node) (open, closed []*Node) {
 	for _, n := range list {
 		if n.Open() {
-			out = append(out, n)
+			open = append(open, n)
+		} else {
+			closed = append(closed, n)
 		}
 	}
-	return out
+	return open, closed
 }

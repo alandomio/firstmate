@@ -17,15 +17,7 @@
 </div>
 
 <h2>Epic → storie → task</h2>
-{{range .Data.Epics}}
-<section class="box epic">
-<div class="row">{{with .Repo}}<span class="tag">{{.}}</span>{{end}}<h3><a href="{{href .Home .ID}}">{{.ID}}</a> · {{.Title}}</h3><span class="sp"></span>{{template "progress" .}}</div>
-{{template "goal" .}}
-{{range .Children}}
-{{if eq .Level "story"}}{{template "story" (args . $.Data.Status)}}{{else}}{{template "leaf" (args . $.Data.Status)}}{{end}}
-{{end}}
-</section>
-{{else}}<p class="mut">Nessuna epic nel piano.</p>{{end}}
+{{range .Data.Epics}}{{template "epic" (args . $.Data.Status)}}{{else}}<p class="mut">Nessuna epic nel piano.</p>{{end}}
 
 {{if .Data.Loose}}
 <h2>Fuori da un'epic</h2>
@@ -35,6 +27,25 @@
 {{end}}
 </section>
 {{end}}
+
+{{if .Data.Closed}}
+<details class="chiusi">
+<summary><h2>Chiusi · {{len .Data.Closed}}</h2></summary>
+{{range .Data.Closed}}
+{{if eq .Level "epic"}}{{template "epic" (args . $.Data.Status)}}{{else}}<section class="box epic">{{if eq .Level "story"}}{{template "story" (args . $.Data.Status)}}{{else}}{{template "leaf" (args . $.Data.Status)}}{{end}}</section>{{end}}
+{{end}}
+</details>
+{{end}}
+{{end}}
+
+{{define "epic"}}
+<section class="box epic">
+<div class="row">{{with .Node.Repo}}<span class="tag">{{.}}</span>{{end}}<h3><a href="{{href .Node.Home .Node.ID}}">{{.Node.ID}}</a> · {{.Node.Title}}</h3><span class="sp"></span>{{template "progress" .Node}}</div>
+{{template "goal" .Node}}
+{{range .Node.Children}}
+{{if eq .Level "story"}}{{template "story" (args . $.Status)}}{{else}}{{template "leaf" (args . $.Status)}}{{end}}
+{{end}}
+</section>
 {{end}}
 
 {{define "progress"}}<span class="progress"><progress max="100" value="{{percent .}}"></progress> {{fraction .}}</span>{{end}}

@@ -24,6 +24,8 @@ func fixtureSnapshot(now time.Time) *Snapshot {
 	closed.Closed = now.Format(time.DateOnly)
 	old := item("SW-9", "done", "ship", "")
 	old.Closed = "2026-11-01"
+	finished := item("SW-11", "done", "epic", "")
+	finished.Closed = "2026-11-20"
 	return &Snapshot{
 		Taken: now,
 		Homes: []Home{{Name: MainHome}, {Name: "far", Remote: "box"}},
@@ -36,11 +38,13 @@ func fixtureSnapshot(now time.Time) *Snapshot {
 			item("SW-7", "queued", "ship", ""),
 			closed, old,
 			item("SW-10", "queued", "task", "parent: SW-404"),
+			finished, item("SW-12", "done", "task", "parent: SW-11"),
 		},
 		Runs: []Run{
 			{Home: MainHome, ID: "SW-3", State: "working", Kind: "ship", Harness: "claude", Model: "sonnet", Note: "working: prove in corso"},
 			{Home: MainHome, ID: "SW-6", State: "done", PR: "https://gitlab.com/example/demo/-/merge_requests/12"},
 			{Home: MainHome, ID: "pulizia", State: "working", Project: "demo", Note: "working: pulizia"},
+			{Home: MainHome, ID: "SW-2", State: "working", Note: "working: storia"},
 		},
 	}
 }
@@ -87,7 +91,8 @@ func TestBoardPage(t *testing.T) {
 		`href="/task/principale/SW-3"`, "prove in corso",
 		`href="https://gitlab.com/example/demo/-/merge_requests/12"`, "MR !12",
 		`href="https://gitlab.com/example/demo/-/merge_requests/12/pipelines"`,
-		"Esecuzioni senza task nel piano", "pulizia", "non ancora raggiungibile")
+		"Esecuzioni senza task nel piano", "pulizia", "non ancora raggiungibile",
+		"task non sul board", `href="/task/principale/SW-2"`, "working: storia")
 	if strings.Contains(body, "SW-9") {
 		t.Error("a task closed on an earlier day is on the board")
 	}
@@ -105,6 +110,12 @@ func TestPlanPage(t *testing.T) {
 		"Titolo SW-1", "Titolo SW-2", "Titolo SW-4", "dipende da SW-3", `value="25"`, "1/4", "Fuori da un", "Titolo SW-10", "non ancora raggiungibile")
 	if strings.Index(body, "Roadmap") > strings.Index(body, "Epic →") {
 		t.Error("the roadmap must sit at the top")
+	}
+	closed := body[strings.Index(body, "Chiusi · 2"):]
+	for _, id := range []string{"SW-9", "SW-11", "SW-12"} {
+		if !strings.Contains(closed, `href="/task/principale/`+id+`"`) {
+			t.Errorf("closed %s is not in the closed section of the plan", id)
+		}
 	}
 }
 

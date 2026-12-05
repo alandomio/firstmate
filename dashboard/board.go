@@ -36,8 +36,9 @@ type Column struct {
 }
 
 type Board struct {
-	Columns []Column
-	Strip   []Run // runs with no card on the board
+	Columns  []Column
+	Strip    []Run  // runs with no backlog item
+	Offboard []Card // runs whose item is not on the board
 }
 
 // column decides where an item sits; "" keeps it off the board.
@@ -106,18 +107,20 @@ func buildBoard(snap *Snapshot, project, expanded string, now time.Time) Board {
 	}
 	today := now.Format(time.DateOnly)
 	cards := map[string][]Card{}
+	b := Board{Strip: orphans}
 	for i, it := range snap.Items {
 		if project != "" && it.Repo != project {
 			continue
 		}
 		col := column(it, attached[i], today)
 		if col == "" {
-			orphans = append(orphans, attached[i]...)
+			if len(attached[i]) > 0 {
+				b.Offboard = append(b.Offboard, Card{Item: it, Runs: attached[i]})
+			}
 			continue
 		}
 		cards[col] = append(cards[col], Card{Item: it, Runs: attached[i]})
 	}
-	b := Board{Strip: orphans}
 	for _, c := range columnTitles {
 		list := cards[c.Key]
 		sort.SliceStable(list, func(i, j int) bool {
