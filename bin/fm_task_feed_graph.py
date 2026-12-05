@@ -6,6 +6,7 @@ bin/fm-task-feed.sh's header owns the command, the config, and the ticket export
 
 import asyncio
 import datetime as dt
+import fcntl
 import glob
 import hashlib
 import json
@@ -152,6 +153,18 @@ def digest(card):
 
 
 def run(home, days, apply):
+    if not apply:
+        return sync(home, days, apply)
+    os.makedirs(home.dir, mode=0o700, exist_ok=True)
+    with open(os.path.join(home.dir, "graph.lock"), "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return 0
+        return sync(home, days, apply)
+
+
+def sync(home, days, apply):
     config = home.config()
     since = (dt.date.today() - dt.timedelta(days=days)).isoformat()
     groups = build_cards(home, config, since)
@@ -187,4 +200,5 @@ def run(home, days, apply):
         feed.note_failure(home, "graph", cause)
         print(f"failed: {type(cause).__name__}: {cause}")
         return 1
+    feed.clear_failure(home, "graph")
     return 0

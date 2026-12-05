@@ -423,19 +423,23 @@ def note_failure(home, key, error):
     if now - alerted > REALERT_AFTER:
         os.makedirs(home.dir, mode=0o700, exist_ok=True)
         with open(home.alerts, "a", encoding="utf-8") as handle:
-            handle.write(f"task-feed: {key} not yet in the Portolano, still queued - {reason}\n")
+            handle.write(f"task-feed: {key} not yet in the knowledge base, will retry - {reason}\n")
         alerted = now
     failures[key] = {"at": now, "count": old.get("count", 0) + 1, "error": reason,
                      "alerted": alerted}
     write_json(home.failures, failures)
 
 
-def mark_fed(home, key, record):
-    with open(home.ledger, "a", encoding="utf-8") as handle:
-        handle.write(json.dumps({"key": key, **record}, ensure_ascii=False) + "\n")
+def clear_failure(home, key):
     failures = read_json(home.failures, {})
     if failures.pop(key, None) is not None:
         write_json(home.failures, failures)
+
+
+def mark_fed(home, key, record):
+    with open(home.ledger, "a", encoding="utf-8") as handle:
+        handle.write(json.dumps({"key": key, **record}, ensure_ascii=False) + "\n")
+    clear_failure(home, key)
 
 
 def flatten(error):
@@ -602,7 +606,11 @@ def main(argv):
         sweep(home)
         missing(home)
     elif command == "check" and not rest:
-        check(home)
+        try:
+            check(home)
+        except Exception as error:  # noqa: BLE001 - a broken feed must wake, not go quiet
+            print(f"task-feed: check failed, nothing is being fed - {type(error).__name__}: "
+                  f"{error}"[:300])
     elif command == "drain" and (not rest or (len(rest) == 2 and rest[0] == "--limit")):
         sweep(home)
         return drain(home, int(rest[1]) if rest else None)

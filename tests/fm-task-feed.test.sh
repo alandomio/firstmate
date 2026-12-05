@@ -143,7 +143,7 @@ test_failure_stays_queued_reports_and_retries() {
   feed "$d" drain >/dev/null 2>&1 && fail 'a failed ingest must exit non-zero'
   assert_present "$d/home/data/task-feed/queue/main~t3.json" 'a failed task left the queue'
   out=$(feed "$d" check)
-  assert_contains "$out" 'main/t3 not yet in the Portolano, still queued' 'the failure was not surfaced'
+  assert_contains "$out" 'main/t3 not yet in the knowledge base, will retry' 'the failure was not surfaced'
   assert_equals '' "$(feed "$d" check)" 'the same failure was surfaced twice'
   rm "$d/stub/down"
   rm "$d/home/data/task-feed/failures.json"
@@ -248,6 +248,8 @@ test_without_config_check_is_silent() {
   card "$d/home" t5
   assert_equals '' "$(feed "$d" check)" 'a disabled home printed something'
   assert_absent "$d/home/data/task-feed" 'a disabled home queued something'
+  printf 'not json' > "$d/home/config/task-feed.json"
+  assert_contains "$(feed "$d" check)" 'check failed, nothing is being fed' 'a broken config was silent'
   pass 'a home without the config does nothing'
 }
 
