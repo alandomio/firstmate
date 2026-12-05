@@ -413,8 +413,9 @@ Bootstrap reports a code-root `data/backlog.md` or `data/done-archive.md` that i
 
 ### Dashboard plan
 
-The dashboard plan is ordinary items in the main home's backlog, written with fields tasks-axi already stores.
-[`backlog-management`](../.agents/skills/backlog-management/SKILL.md) owns when to file and move them.
+The dashboard plan is ordinary backlog items, written with fields tasks-axi already stores.
+Each home, secondmate homes included, keeps its own items in its own backlog, and the dashboard aggregates every home's.
+[`backlog-management`](../.agents/skills/backlog-management/SKILL.md) owns filing and editing them.
 
 | Level | Marked by | Key lines it may carry |
 | --- | --- | --- |
@@ -441,7 +442,16 @@ The plan carries no hour estimates.
 A reader takes the last line starting with each key, because a recorded captain decision is written above the existing body and may quote such a line.
 
 `tasks-axi list --kind epic --fields body` (also `--repo <name>`) reads the key lines of a level.
-`list` covers only the live backlog: a closed item pruned past `done_keep` is in `data/done-archive.md`, so a reader resolving a `parent` or a story's progress reads that file too.
+`list` covers one home's live backlog: a closed item pruned past `done_keep` is in `data/done-archive.md`, and a `parent` may name an item in another home.
+A reader resolving a `parent` or a story's progress therefore reads every home's backlog and archive.
+
+#### Ids and Jira keys
+
+An item that stands for a Jira ticket, imported or new, has that ticket's key as its id, such as `GOP-970`, `SW-98`, or `IN-12`.
+Ids are case-sensitive, so the key is written exactly, in capitals.
+A new item in one of those projects continues its numbering: one above the highest number of that prefix in every home's backlog and archive.
+Until the tickets are imported, Jira alone issues these keys, so an item takes one only when that ticket exists.
+tasks-axi refuses a duplicate id only within one backlog.
 
 ## Runtime backend (config/backend / FM_BACKEND)
 

@@ -216,7 +216,6 @@ Reach the captain immediately for:
 The configured `tasks-axi` backend is the durable queue; the tracked default is `data/backlog.md`.
 It tracks work items only, never agents; persistent secondmates never appear as backlog items.
 Work routed to a secondmate is recorded in that secondmate home's own backlog, not the main backlog.
-Dashboard plan items (epics, stories, and tasks with a `parent` line) are the exception: they stay in the main backlog, and a secondmate records only its execution item (`backlog-management`).
 A decision is a task held for the captain, always through `bin/fm-captain-hold.sh`.
 Load `backlog-management` before filing or editing a work item or its note, before holding one, and when re-evaluating queued work after a cleanup, heartbeat, or PR-ready handoff.
 

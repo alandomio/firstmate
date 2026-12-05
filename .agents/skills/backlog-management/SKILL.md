@@ -22,18 +22,9 @@ When the automatic transition gate applies, dispatch and completion move the ite
 
 ## Dashboard plan
 
-[`docs/configuration.md`](../../../docs/configuration.md#dashboard-plan) owns the format of epics, stories, and tasks.
-Plan items live in the main home's backlog only, including those whose work a secondmate runs, and are never handed off.
+[`docs/configuration.md`](../../../docs/configuration.md#dashboard-plan) owns the format and ids of epics, stories, and tasks; read it before filing one.
+A plan item is filed and routed like any other work item, in the backlog of the home that owns its work.
 To change a key line, inspect the body, then replace it as a whole with every other line preserved.
-
-For a plan task routed to a secondmate:
-
-1. Hold it in the main home with `bin/fm-tasks-axi.sh hold <id> --kind external --reason "running in secondmate <secondmate-id>"`, so the main home cannot dispatch it too.
-2. Have the secondmate file its execution item under the same id, which is how the two are matched.
-3. When the secondmate reports it finished, close the main item with `done` and the same artifact link.
-   If the work comes back unfinished, `unhold` it.
-
-An item already held for the captain keeps that hold until it is answered, and is routed afterwards.
 
 ## Re-evaluating queued work
 
