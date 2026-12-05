@@ -1,0 +1,143 @@
+## S5b: item count for id GOP-970 in live backlog (expect 1 heading)
+1
+## S6: archive SW-98 then re-add it
+$ fm-tasks-axi.sh prune --keep 0
+ok: prune done -> archived 1 (kept 0)
+help[1]:
+  - Run `tasks-axi list --state done` to see retained Done items
+[exit 0]
+--- archive:
+3:- [x] SW-98 - Document plan convention (repo: firstmate) (kind: task) (done 2026-12-05)
+$ fm-tasks-axi.sh add SW-98 re-import --kind task --json
+{
+  "ok": true,
+  "action": "add",
+  "task": {
+    "id": "SW-98",
+    "title": "re-import",
+    "state": "queued",
+    "kind": "task",
+    "repo": null,
+    "priority": null,
+    "created": "2026-12-05",
+    "closed": null,
+    "deps": [],
+    "hold": null,
+    "links": [],
+    "body": null,
+    "blocked": false,
+    "blocked_by": [],
+    "held": false
+  }
+}
+[exit 0]
+--- live list rows with id SW-98:
+  SW-98,queued,task,"-",re-import,""
+--- archive still holds SW-98:
+1
+
+## S7: replace a key line whole, preserving the rest; last-line-wins after hold
+$ fm-tasks-axi.sh show GOP-971 --full
+task:
+  id: GOP-971
+  title: Plan in backlog story
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: story
+  repo: firstmate
+  priority: "-"
+  created: 2026-12-05
+  closed: "-"
+  deps: none
+  links: none
+  body: "parent: GOP-970\ntarget: 2026-12-20\ncommitment: promised to captain in Q73"
+[exit 0]
+$ fm-tasks-axi.sh update GOP-971 --body parent: GOP-970
+target: 2027-02-15
+commitment: promised to captain in Q73
+ok: updated GOP-971 (body)
+task:
+  id: GOP-971
+  title: Plan in backlog story
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: story
+  repo: firstmate
+  priority: "-"
+  created: 2026-12-05
+  closed: "-"
+  deps: none
+  links: none
+  body: "parent: GOP-970\ntarget: 2027-02-15\ncommitment: promised to captain in Q73"
+help[1]:
+  - Run `tasks-axi show GOP-971 --full` to see the result
+[exit 0]
+$ fm-tasks-axi.sh show GOP-971
+task:
+  id: GOP-971
+  title: Plan in backlog story
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: story
+  repo: firstmate
+  priority: "-"
+  created: 2026-12-05
+  closed: "-"
+  deps: none
+  links: none
+  body: "parent: GOP-970\ntarget: 2027-02-15\ncommitment: promised to captain in Q73"
+[exit 0]
+$ fm-tasks-axi.sh hold GOP-971 --reason captain decided: move date. quoting old line:
+target: 2026-12-20 --kind captain
+error: "--reason must be a single line"
+code: VALIDATION_ERROR
+help[1]: Pass --reason=... without line breaks
+[exit 2]
+$ fm-tasks-axi.sh show GOP-971 --full
+task:
+  id: GOP-971
+  title: Plan in backlog story
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: story
+  repo: firstmate
+  priority: "-"
+  created: 2026-12-05
+  closed: "-"
+  deps: none
+  links: none
+  body: "parent: GOP-970\ntarget: 2027-02-15\ncommitment: promised to captain in Q73"
+[exit 0]
+--- raw backlog block:
+- [ ] GOP-971 - Plan in backlog story (repo: firstmate) (kind: story) (since 2026-12-05)
+  parent: GOP-970
+  target: 2027-02-15
+  commitment: promised to captain in Q73
+- [ ] IN-12 - Ordering dep blocked-by: SW-98 (repo: firstmate) (kind: task) (since 2026-12-05)
+  parent: GOP-971
+- [ ] plain-x1 - no kind (since 2026-12-05)
+- [ ] ship-y2 - a ship item (kind: ship) (since 2026-12-05)
+  parent: GOP-971
+- [ ] gop-970 - lowercase (kind: epic) (since 2026-12-05)
+- [ ] SW-98 - re-import (kind: task) (since 2026-12-05)
+## Done

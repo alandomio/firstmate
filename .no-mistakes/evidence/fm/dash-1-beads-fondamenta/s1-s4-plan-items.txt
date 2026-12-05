@@ -1,0 +1,229 @@
+## S1: file epic/story/task with key lines (main home, Jira keys)
+$ fm-tasks-axi.sh add GOP-970 Dashboard epic --kind epic --repo firstmate --body target: 2027-01-31
+commitment: promised to ACME in the Q4 review call
+tickets: CS-1
+ok: added GOP-970 (epic, repo firstmate) -> Queued
+task:
+  id: GOP-970
+  title: Dashboard epic
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: epic
+  repo: firstmate
+  priority: "-"
+  created: 2026-12-05
+  closed: "-"
+  deps: none
+  links: none
+  body: "target: 2027-01-31\ncommitment: promised to ACME in the Q4 review call\ntickets: CS-1"
+help[2]:
+  - Run `tasks-axi start GOP-970` to move it to in flight
+  - Run `tasks-axi block GOP-970 --by <other>` to record a dependency
+[exit 0]
+$ fm-tasks-axi.sh add GOP-971 Plan in backlog story --kind story --repo firstmate --body parent: GOP-970
+target: 2026-12-20
+commitment: promised to captain in Q73
+ok: added GOP-971 (story, repo firstmate) -> Queued
+task:
+  id: GOP-971
+  title: Plan in backlog story
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: story
+  repo: firstmate
+  priority: "-"
+  created: 2026-12-05
+  closed: "-"
+  deps: none
+  links: none
+  body: "parent: GOP-970\ntarget: 2026-12-20\ncommitment: promised to captain in Q73"
+help[2]:
+  - Run `tasks-axi start GOP-971` to move it to in flight
+  - Run `tasks-axi block GOP-971 --by <other>` to record a dependency
+[exit 0]
+$ fm-tasks-axi.sh add SW-98 Document plan convention --kind task --repo firstmate --body parent: GOP-971
+tickets: CS-12, CS-13
+ok: added SW-98 (task, repo firstmate) -> Queued
+task:
+  id: SW-98
+  title: Document plan convention
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: task
+  repo: firstmate
+  priority: "-"
+  created: 2026-12-05
+  closed: "-"
+  deps: none
+  links: none
+  body: "parent: GOP-971\ntickets: CS-12, CS-13"
+help[2]:
+  - Run `tasks-axi start SW-98` to move it to in flight
+  - Run `tasks-axi block SW-98 --by <other>` to record a dependency
+[exit 0]
+$ fm-tasks-axi.sh add IN-12 Ordering dep --kind task --repo firstmate --body parent: GOP-971 --blocked-by SW-98
+ok: added IN-12 (task, repo firstmate) -> Queued
+task:
+  id: IN-12
+  title: Ordering dep
+  state: queued
+  blocked: yes
+  blocked_by: SW-98
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: task
+  repo: firstmate
+  priority: "-"
+  created: 2026-12-05
+  closed: "-"
+  deps: "blocked-by:SW-98"
+  links: none
+  body: "parent: GOP-971"
+help[2]:
+  - Run `tasks-axi start IN-12` to move it to in flight
+  - Run `tasks-axi block IN-12 --by <other>` to record a dependency
+[exit 0]
+
+## S2: read a level's key lines
+$ fm-tasks-axi.sh list --kind epic --fields body
+count: 1
+tasks[1]{id,state,kind,repo,title,body}:
+  GOP-970,queued,epic,firstmate,Dashboard epic,"target: 2027-01-31\ncommitment: promised to ACME in the Q4 review call\ntickets: CS-1"
+help[1]:
+  - Run `tasks-axi show <id>` for full notes on a task
+[exit 0]
+$ fm-tasks-axi.sh list --kind story --fields body --repo firstmate
+count: 1
+tasks[1]{id,state,kind,repo,title,body}:
+  GOP-971,queued,story,firstmate,Plan in backlog story,"parent: GOP-970\ntarget: 2026-12-20\ncommitment: promised to captain in Q73"
+help[1]:
+  - Run `tasks-axi show <id>` for full notes on a task
+[exit 0]
+$ fm-tasks-axi.sh list --fields body
+count: 4
+tasks[4]{id,state,kind,repo,title,body}:
+  GOP-970,queued,epic,firstmate,Dashboard epic,"target: 2027-01-31\ncommitment: promised to ACME in the Q4 review call\ntickets: CS-1"
+  GOP-971,queued,story,firstmate,Plan in backlog story,"parent: GOP-970\ntarget: 2026-12-20\ncommitment: promised to captain in Q73"
+  SW-98,queued,task,firstmate,Document plan convention,"parent: GOP-971\ntickets: CS-12, CS-13"
+  IN-12,queued,task,firstmate,Ordering dep,"parent: GOP-971"
+help[2]:
+  - Run `tasks-axi show <id>` for full notes on a task
+  - Run `tasks-axi ready` to see unblocked queued work
+[exit 0]
+
+## S3: untyped item reported as task; existing ship item joins via parent
+$ fm-tasks-axi.sh add plain-x1 no kind
+ok: added plain-x1 -> Queued
+task:
+  id: plain-x1
+  title: no kind
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: task
+  repo: "-"
+  priority: "-"
+  created: 2026-12-05
+  closed: "-"
+  deps: none
+  links: none
+  body: ""
+help[2]:
+  - Run `tasks-axi start plain-x1` to move it to in flight
+  - Run `tasks-axi block plain-x1 --by <other>` to record a dependency
+[exit 0]
+$ fm-tasks-axi.sh add ship-y2 a ship item --kind ship --body parent: GOP-971
+ok: added ship-y2 (ship) -> Queued
+task:
+  id: ship-y2
+  title: a ship item
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: ship
+  repo: "-"
+  priority: "-"
+  created: 2026-12-05
+  closed: "-"
+  deps: none
+  links: none
+  body: "parent: GOP-971"
+help[2]:
+  - Run `tasks-axi start ship-y2` to move it to in flight
+  - Run `tasks-axi block ship-y2 --by <other>` to record a dependency
+[exit 0]
+$ fm-tasks-axi.sh list --fields kind,body
+error: "Unknown field(s): kind. Available: blocked, blocked_by, body, closed, created, delivery_state, deps, held, hold_kind, hold_reason, hold_until, links, priority"
+code: VALIDATION_ERROR
+[exit 2]
+
+## S4: case-sensitive ids
+$ fm-tasks-axi.sh add gop-970 lowercase --kind epic
+ok: added gop-970 (epic) -> Queued
+task:
+  id: gop-970
+  title: lowercase
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: epic
+  repo: "-"
+  priority: "-"
+  created: 2026-12-05
+  closed: "-"
+  deps: none
+  links: none
+  body: ""
+help[2]:
+  - Run `tasks-axi start gop-970` to move it to in flight
+  - Run `tasks-axi block gop-970 --by <other>` to record a dependency
+[exit 0]
+$ fm-tasks-axi.sh show GOP-970
+task:
+  id: GOP-970
+  title: Dashboard epic
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: epic
+  repo: firstmate
+  priority: "-"
+  created: 2026-12-05
+  closed: "-"
+  deps: none
+  links: none
+  body: "target: 2027-01-31\ncommitment: promised to ACME in the Q4 review call\ntickets: CS-1"
+[exit 0]

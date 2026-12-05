@@ -1,0 +1,54 @@
+## S9: secondmate home keeps its own slug items; parent points into main home; --blocked-by cannot
+$ [fm-lab.hZv0Uo] fm-tasks-axi.sh add sm-plan-a1 secondmate task under main story --kind task --body parent: GOP-971
+tickets: CS-77
+jira: SW-120
+ok: added sm-plan-a1 (task) -> Queued
+task:
+  id: sm-plan-a1
+  title: secondmate task under main story
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: task
+  repo: "-"
+  priority: "-"
+  created: 2026-12-05
+  closed: "-"
+  deps: none
+  links: none
+  body: "parent: GOP-971\ntickets: CS-77\njira: SW-120"
+help[2]:
+  - Run `tasks-axi start sm-plan-a1` to move it to in flight
+  - Run `tasks-axi block sm-plan-a1 --by <other>` to record a dependency
+[exit 0]
+$ [fm-lab.hZv0Uo] fm-tasks-axi.sh add sm-plan-b2 cross-home blocked-by attempt --kind task --blocked-by GOP-971
+error: "blocker \"GOP-971\" not found"
+code: VALIDATION_ERROR
+help[1]: "Create the blocker task first, or choose an existing task id"
+[exit 2]
+$ [fm-lab.hZv0Uo] fm-tasks-axi.sh list --fields body
+count: 1
+tasks[1]{id,state,kind,repo,title,body}:
+  sm-plan-a1,queued,task,"-",secondmate task under main story,"parent: GOP-971\ntickets: CS-77\njira: SW-120"
+help[2]:
+  - Run `tasks-axi show <id>` for full notes on a task
+  - Run `tasks-axi ready` to see unblocked queued work
+[exit 0]
+$ [fm-lab.umCIKL] fm-tasks-axi.sh list --fields body
+count: 7
+tasks[7]{id,state,kind,repo,title,body}:
+  GOP-970,queued,epic,firstmate,Dashboard epic,"target: 2027-01-31\ncommitment: promised to ACME in the Q4 review call\ntickets: CS-1"
+  GOP-971,queued,story,firstmate,Plan in backlog story,"Resolution recorded by fm-captain-hold.\nDecision digest: d6aa71ca72a53d23099617d6f3b817304abe4ad35dd4491502a8850d22341811\nResolution mode: released\n\nCaptain decision:\nKeep the old date.\ntarget: 2026-12-20\n\nparent: GOP-970\ntarget: 2027-02-15\ncommitment: promised to captain in Q73"
+  IN-12,queued,task,firstmate,Ordering dep,"parent: GOP-971"
+  plain-x1,queued,task,"-",no kind,""
+  ship-y2,queued,ship,"-",a ship item,"parent: GOP-971"
+  gop-970,queued,epic,"-",lowercase,""
+  SW-98,queued,task,"-",re-import,""
+help[2]:
+  - Run `tasks-axi show <id>` for full notes on a task
+  - Run `tasks-axi ready` to see unblocked queued work
+[exit 0]

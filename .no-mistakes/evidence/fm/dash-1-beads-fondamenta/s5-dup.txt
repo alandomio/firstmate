@@ -1,0 +1,54 @@
+## S5: duplicate live id -> already:true, nothing created
+$ fm-tasks-axi.sh add GOP-970 dup attempt --kind epic --json
+{
+  "ok": true,
+  "action": "add",
+  "already": true,
+  "task": {
+    "id": "GOP-970",
+    "title": "Dashboard epic",
+    "state": "queued",
+    "kind": "epic",
+    "repo": "firstmate",
+    "priority": null,
+    "created": "2026-12-05",
+    "closed": null,
+    "deps": [],
+    "hold": null,
+    "links": [],
+    "body": "target: 2027-01-31\ncommitment: promised to ACME in the Q4 review call\ntickets: CS-1",
+    "blocked": false,
+    "blocked_by": [],
+    "held": false
+  }
+}
+[exit 0]
+2
+
+## S6: archived id not detected
+$ fm-tasks-axi.sh update --help
+usage: tasks-axi update <id> [flags]
+aliases: edit
+flags:
+  --title <text>, --body <text> or --body-file <path>
+  --archive-body   with --body/--body-file, archive the previous body
+  --repo <name>, --kind <name>, --priority <0-4>, --pr <url>, --report <path>
+  --json   print the resulting task as a JSON object
+examples:
+  tasks-axi show nm-release-validation --full
+  tasks-axi update nm-release-validation --body-file notes.md --archive-body
+  tasks-axi update fm-x --repo firstmate --kind ship[exit 0]
+$ fm-tasks-axi.sh done SW-98
+ok: done SW-98 -> Done
+help[1]:
+  - Run `tasks-axi ready` to dispatch work unblocked by this
+[exit 0]
+$ fm-tasks-axi.sh prune --help
+usage: tasks-axi prune [--keep <n>] [--state done]
+Trim a section to the N most recent tasks, archiving the rest (never deletes).
+flags:
+  --keep <n>   tasks to retain (default from config, usually 10)
+  --state <queued|in_flight|done>   section to prune (default done)
+  --json   print the result as a JSON object
+examples:
+  tasks-axi prune --keep 10[exit 0]
