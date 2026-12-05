@@ -1,0 +1,45 @@
+== graph dry run
+since 2026-10-06: 1 projects, 2 tickets, 1 pull/merge requests; 4 cards new or changed (631 characters), 0 model API calls
+project-webapp
+jira-gop-7
+jira-gop-9
+mr-webapp-3
+dry run: nothing sent
+rc=0
+== graph --apply
+since 2026-10-06: 1 projects, 2 tickets, 1 pull/merge requests; 4 cards new or changed (631 characters), 0 model API calls
+rc=0
+== graph --apply again (unchanged)
+since 2026-10-06: 1 projects, 2 tickets, 1 pull/merge requests; 0 cards new or changed (0 characters), 0 model API calls
+rc=0
+== MCP writes
+ingest_document project-webapp
+ingest_document jira-gop-7
+ingest_document jira-gop-9
+ingest_document mr-webapp-3
+task-report-main-task-a1  relates_to=[]  writes=["ingest_document"]
+project-webapp  relates_to=[]  writes=["ingest_document"]
+jira-gop-7  relates_to=["project-webapp"]  writes=["ingest_document"]
+jira-gop-9  relates_to=[]  writes=["ingest_document"]
+mr-webapp-3  relates_to=["jira-gop-7","task-report-main-task-a1","project-webapp"]  writes=["ingest_document"]
+== jira-gop-7 card text
+# GOP-7: CSV importer drops accented names
+
+Type: Bug
+Status: Done
+Release: 2.4.1
+URL: https://example.atlassian.net/browse/GOP-7
+Project: webapp
+Implemented by: https://gitlab.com/grp/WebApp/-/merge_requests/3 (merged)
+== mr card text
+# WebApp !3: GOP-7 fix CSV importer accents
+
+URL: https://gitlab.com/grp/WebApp/-/merge_requests/3
+State: merged
+Branch: fm/gop-7 -> main
+Opened: 2026-12-04
+Merged: 2026-12-05
+Project: webapp
+Tickets: GOP-7
+
+Switch to utf-8-sig. reporter [rimosso]

@@ -1,0 +1,12 @@
+ok - a worker card is ingested once, as written
+ok - a task without a card is held, listed, and fed redacted once a card is written
+ok - a failed task stays queued, is reported once, and is fed on retry
+ok - a rerun updates the card under the same slug
+ok - sweep queues missed finished tasks from this and local secondmate homes only
+ok - backfill is a dry run by default and counts the missing cards
+ok - graph links tickets, requests, and projects and rewrites only changed cards
+ok - a graph run that fails at the forge is reported by check
+ok - a task card links the tickets of the configured prefixes only
+ok - a card with an impossible date is fed under its file date and blocks nothing
+ok - check asks for a ticket export only when the exports are stale, once per interval
+ok - a home without the config does nothing

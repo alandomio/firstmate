@@ -1,0 +1,48 @@
+{
+  "key": "main/task-a1",
+  "id": "task-a1",
+  "kind": "scout",
+  "project": "webapp",
+  "date": "2026-12-05",
+  "links": [
+    "https://gitlab.com/grp/WebApp/-/merge_requests/3"
+  ],
+  "status": [
+    "done [at=1]: MR https://gitlab.com/grp/WebApp/-/merge_requests/3 opened, importer fixed"
+  ],
+  "card_len": 1424
+}
+== drain 1
+fed main/task-a1 -> task-report-main-task-a1
+rc=0
+== drain 2
+rc2=0
+== MCP calls seen by emulator
+get project-webapp
+get mr-webapp-3
+get jira-gop-7
+get task-report-main-task-a1
+ingest_document task-report-main-task-a1
+{
+  "slug": "task-report-main-task-a1",
+  "writes": [
+    "ingest_document"
+  ],
+  "meta": {
+    "slug": "task-report-main-task-a1",
+    "author": "firstmate",
+    "document_type": "info",
+    "document_date": "2026-12-05",
+    "confidence_score": 0.7,
+    "rbac_roles": [
+      "admin",
+      "infra"
+    ],
+    "relates_to": [],
+    "file_path": "firstmate/feed/task-report-main-task-a1.md"
+  }
+}
+== secrets in stored text?
+0
+== fed.jsonl
+{"key": "main/task-a1", "slug": "task-report-main-task-a1", "spawn_gen": "lab-a1", "digest": "97f3e2e46e1b51a92135e715ca977800dd79fba12b8feff97b649216b8d06938", "links": ["https://gitlab.com/grp/WebApp/-/merge_requests/3"], "fed_at": "2026-12-05T17:19:32"}

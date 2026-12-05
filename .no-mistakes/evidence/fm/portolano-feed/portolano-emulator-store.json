@@ -1,0 +1,168 @@
+{
+ "task-report-main-task-a1": {
+  "text": "# Task task-a1 (webapp, 2026-12-05)\n\n## Cosa \u00e8 stato chiesto\n\nCapire perch\u00e9 l'importatore CSV della WebApp scartava in silenzio le righe con nomi accentati (ticket GOP-7). Era un'indagine (scout): il risultato \u00e8 un report, non una modifica gi\u00e0 rilasciata.\n\n## Cosa \u00e8 stato trovato o cambiato\n\n- Sintomo: le righe con caratteri accentati (\u00e0, \u00e8, \u00f2\u2026) sparivano dall'import senza errori n\u00e9 avvisi.\n- Causa: `importer/csv_reader.py` apre i file con `encoding=\"ascii\"` e `errors=\"ignore\"`, in uso dal commit `abc123`. Con `errors=\"ignore\"` i byte non ASCII vengono buttati via senza segnalarlo, e le righe che ne risultano corrotte vengono scartate.\n- Misurato su un export di esempio: 412 righe scartate su 10.000. Con la correzione applicata, 0 righe scartate.\n\n## Correzione o soluzione temporanea\n\n- Aprire i CSV con `encoding=\"utf-8-sig\"` (legge l'UTF-8 e toglie il BOM che Excel aggiunge in testa al file) al posto di `ascii` + `errors=\"ignore\"`.\n- Aggiungere il test di regressione `tests/test_csv_reader.py::test_accents`.\n- La correzione \u00e8 proposta nella MR qui sotto. Alla data della card il merge e il rilascio non risultano verificati.\n- In generale: non usare `errors=\"ignore\"` sulla lettura dei file in ingresso, perch\u00e9 nasconde la perdita di dati. Meglio un errore esplicito.\n\n## Link\n\n- Ticket: GOP-7\n- MR: https://gitlab.com/grp/WebApp/-/merge_requests/3\n\nProject: webapp\nDate: 2026-12-05\nRefs: GOP-7, https://gitlab.com/grp/WebApp/-/merge_requests/3",
+  "meta": {
+   "slug": "task-report-main-task-a1",
+   "author": "firstmate",
+   "document_type": "info",
+   "document_date": "2026-12-05",
+   "confidence_score": 0.7,
+   "rbac_roles": [
+    "admin",
+    "infra"
+   ],
+   "relates_to": [],
+   "file_path": "firstmate/feed/task-report-main-task-a1.md"
+  },
+  "writes": [
+   "ingest_document"
+  ]
+ },
+ "project-webapp": {
+  "text": "# Project webapp\n\nHub card linking the tickets, pull and merge requests, and finished tasks of webapp.",
+  "meta": {
+   "slug": "project-webapp",
+   "author": "firstmate",
+   "document_type": "info",
+   "document_date": "2026-10-06",
+   "confidence_score": 0.7,
+   "rbac_roles": [
+    "admin",
+    "infra"
+   ],
+   "relates_to": [],
+   "file_path": "firstmate/feed/project-webapp.md"
+  },
+  "writes": [
+   "ingest_document"
+  ]
+ },
+ "jira-gop-7": {
+  "text": "# GOP-7: CSV importer drops accented names\n\nType: Bug\nStatus: Done\nRelease: 2.4.1\nURL: https://example.atlassian.net/browse/GOP-7\nProject: webapp\nImplemented by: https://gitlab.com/grp/WebApp/-/merge_requests/3 (merged)",
+  "meta": {
+   "slug": "jira-gop-7",
+   "author": "firstmate",
+   "document_type": "info",
+   "document_date": "2026-12-05",
+   "confidence_score": 0.7,
+   "rbac_roles": [
+    "admin",
+    "infra"
+   ],
+   "relates_to": [
+    "project-webapp"
+   ],
+   "file_path": "firstmate/feed/jira-gop-7.md"
+  },
+  "writes": [
+   "ingest_document"
+  ]
+ },
+ "jira-gop-9": {
+  "text": "# GOP-9: Export to XLSX\n\nType: Story\nStatus: Open",
+  "meta": {
+   "slug": "jira-gop-9",
+   "author": "firstmate",
+   "document_type": "info",
+   "document_date": "2026-12-05",
+   "confidence_score": 0.7,
+   "rbac_roles": [
+    "admin",
+    "infra"
+   ],
+   "relates_to": [],
+   "file_path": "firstmate/feed/jira-gop-9.md"
+  },
+  "writes": [
+   "ingest_document"
+  ]
+ },
+ "mr-webapp-3": {
+  "text": "# WebApp !3: GOP-7 fix CSV importer accents\n\nURL: https://gitlab.com/grp/WebApp/-/merge_requests/3\nState: merged\nBranch: fm/gop-7 -> main\nOpened: 2026-12-04\nMerged: 2026-12-05\nProject: webapp\nTickets: GOP-7\n\nSwitch to utf-8-sig. reporter [rimosso]",
+  "meta": {
+   "slug": "mr-webapp-3",
+   "author": "firstmate",
+   "document_type": "info",
+   "document_date": "2026-12-05",
+   "confidence_score": 0.7,
+   "rbac_roles": [
+    "admin",
+    "infra"
+   ],
+   "relates_to": [
+    "jira-gop-7",
+    "task-report-main-task-a1",
+    "project-webapp"
+   ],
+   "file_path": "firstmate/feed/mr-webapp-3.md"
+  },
+  "writes": [
+   "ingest_document"
+  ]
+ },
+ "task-report-main-task-b2": {
+  "text": "# Task task-b2 (webapp, 2026-12-05)\n\n## What was asked\nFollow-up on GOP-7 for webapp.\n## What was found or changed\nDeployed with token [rimosso], [rimosso]\n## Fix or workaround\nnone\n## Links\nhttps://gitlab.com/grp/WebApp/-/merge_requests/3\n\nProject: webapp\nDate: 2026-12-05\nRefs: GOP-7",
+  "meta": {
+   "slug": "task-report-main-task-b2",
+   "author": "firstmate",
+   "document_type": "info",
+   "document_date": "2026-12-05",
+   "confidence_score": 0.7,
+   "rbac_roles": [
+    "admin",
+    "infra"
+   ],
+   "relates_to": [
+    "project-webapp",
+    "mr-webapp-3",
+    "jira-gop-7"
+   ],
+   "file_path": "firstmate/feed/task-report-main-task-b2.md"
+  },
+  "writes": [
+   "ingest_document"
+  ]
+ },
+ "task-report-main-task-bad": {
+  "text": "# Task task-bad (webapp, 2026-12-05)\n\n## What was asked\nFollow-up on GOP-7 for webapp.\n## What was found or changed\nDeployed with token [rimosso], [rimosso]\n## Fix or workaround\nnone\n## Links\nhttps://gitlab.com/grp/WebApp/-/merge_requests/3\n\nProject: webapp\nDate: 2026-02-30\nRefs: GOP-7",
+  "meta": {
+   "slug": "task-report-main-task-bad",
+   "author": "firstmate",
+   "document_type": "info",
+   "document_date": "2026-12-05",
+   "confidence_score": 0.7,
+   "rbac_roles": [
+    "admin",
+    "infra"
+   ],
+   "relates_to": [
+    "project-webapp",
+    "mr-webapp-3",
+    "jira-gop-7"
+   ],
+   "file_path": "firstmate/feed/task-report-main-task-bad.md"
+  },
+  "writes": [
+   "ingest_document"
+  ]
+ },
+ "task-report-main-task-c3": {
+  "text": "# Task task-c3 (unknown project, 2026-12-05)\n\n## What was asked\nx\n## What was found or changed\ny\n## Fix or workaround\nz\n## Links\nnone\n\nProject: webapp\nDate: 2026-12-03\nRefs: none",
+  "meta": {
+   "slug": "task-report-main-task-c3",
+   "author": "firstmate",
+   "document_type": "info",
+   "document_date": "2026-12-05",
+   "confidence_score": 0.7,
+   "rbac_roles": [
+    "admin",
+    "infra"
+   ],
+   "relates_to": [],
+   "file_path": "firstmate/feed/task-report-main-task-c3.md"
+  },
+  "writes": [
+   "ingest_document"
+  ]
+ }
+}

@@ -1,0 +1,30 @@
+== scenario: server down -> drain fails, entries stay queued
+failed main/task-b2: RuntimeError: lookup of project-webapp failed: backend unavailable
+failed main/task-bad: RuntimeError: lookup of project-webapp failed: backend unavailable
+rc=1
+main~task-b2.json
+main~task-bad.json
+main~task-c3.json
+== check (prints failure alert once, nags cardless once)
+task-feed: main/task-b2 not yet in the knowledge base, will retry - RuntimeError: lookup of project-webapp failed: backend unavailable (+1 more, see data/task-feed/failures.json)
+task-feed: 1 finished tasks have no card and are held: dispatch a worker to write them (bin/fm-task-feed.sh missing)
+rc=0
+== check again (quiet: no repeat alert, retry not yet due)
+rc=0
+== missing
+main/task-c3	read /tmp/fm-lab.p9MfZL/data/task-feed/queue/main~task-c3.json	write /tmp/fm-lab.p9MfZL/data/task-feed/cards/main~task-c3.md
+== server back; clear retry backoff (age failures) and drain
+fed main/task-b2 -> task-report-main-task-b2
+fed main/task-bad -> task-report-main-task-bad
+rc=0
+main~task-c3.json
+task-report-main-task-a1 date=2026-12-05 relates_to=[]
+task-report-main-task-b2 date=2026-12-05 relates_to=["project-webapp","mr-webapp-3","jira-gop-7"]
+task-report-main-task-bad date=2026-12-05 relates_to=["project-webapp","mr-webapp-3","jira-gop-7"]
+== stored task-b2 text: secrets?
+6:Deployed with token [rimosso], [rimosso]
+== forge failure -> graph --apply fails and check alerts
+failed: RuntimeError: glab api failed: 401 Unauthorized: token expired
+rc=1
+task-feed: graph not yet in the knowledge base, will retry - RuntimeError: glab api failed: 401 Unauthorized: token expired
+rc=0
