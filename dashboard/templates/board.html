@@ -1,0 +1,39 @@
+{{define "content"}}
+<h1>Board per stato</h1>
+{{template "remote" .}}
+{{template "filters" .}}
+<div class="cols">
+{{range .Data.Columns}}
+<section class="col" id="col-{{.Key}}">
+<h2>{{.Title}} · {{.Total}}</h2>
+{{range .Cards}}
+<article class="card">
+<div class="row"><b><a href="{{href .Home .ID}}">{{.ID}}</a></b>{{with .Priority}}<span class="tag {{tone .}}">{{priority .}}</span>{{end}}<span class="sp"></span>{{with .Repo}}<span class="tag">{{.}}</span>{{end}}</div>
+<div>{{.Title}}</div>
+{{if ne .Home "principale"}}<span class="tag">{{.Home}}</span>{{end}}
+{{if .BlockedBy}}<span class="tag att">dipende da {{join .BlockedBy}}</span>{{end}}
+{{if and .Held (ne .State "done")}}<span class="tag att">{{if eq .HoldKind "captain"}}decisione in attesa{{else}}in sospeso{{with .HoldKind}} · {{.}}{{end}}{{end}}</span>{{end}}
+{{range .Links}}{{if eq .Kind "pr"}}<div class="row">{{template "change" .URL}}</div>{{end}}{{end}}
+{{range .Runs}}{{template "run" .}}{{end}}
+</article>
+{{end}}
+{{if gt .Total (len .Cards)}}<a class="more" href="{{expand $.Project .Key}}">Mostra tutte ({{.Total}})</a>{{end}}
+</section>
+{{end}}
+</div>
+<h2>Esecuzioni senza task nel piano</h2>
+<div class="grid">
+{{range .Data.Strip}}
+<div class="box"><b>{{.ID}}</b>{{with .Project}} <span class="tag">{{.}}</span>{{end}}{{template "run" .}}</div>
+{{end}}
+{{if not (or .Data.Strip .Data.Offboard)}}<p class="mut">Nessuna.</p>{{end}}
+</div>
+{{if .Data.Offboard}}
+<p class="mut etichetta">task non sul board</p>
+<div class="grid">
+{{range .Data.Offboard}}{{$c := .}}{{range .Runs}}
+<div class="box"><b><a href="{{href $c.Home $c.ID}}">{{$c.ID}}</a></b>{{with $c.Repo}} <span class="tag">{{.}}</span>{{end}}{{template "run" .}}</div>
+{{end}}{{end}}
+</div>
+{{end}}
+{{end}}

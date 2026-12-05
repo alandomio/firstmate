@@ -1,0 +1,18 @@
+task:
+  id: SW-3
+  title: "Leggere il backlog, con virgole e \"virgolette\" in un titolo abbastanza lungo da essere troncato nella lista"
+  state: in_flight
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: ship
+  repo: demo
+  priority: 0
+  created: 2026-12-05
+  closed: "-"
+  deps: none
+  links: none
+  body: "parent: SW-2\ntickets: T-1, T-2\n\n## Criteri\nPrima riga.\n\ntesto lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova "

@@ -1,0 +1,50 @@
+{{define "content"}}
+{{$v := .Data}}
+{{template "remote" .}}
+{{if $v.Parents}}<div class="mut">{{range $i, $p := $v.Parents}}{{if $i}} › {{end}}<a href="{{href $p.Home $p.ID}}">{{$p.ID}} {{$p.Title}}</a>{{end}}</div>{{end}}
+<h1>{{$v.Item.ID}} · {{$v.Item.Title}}</h1>
+<div class="row">{{with $v.Item.Priority}}<span class="tag {{tone .}}">{{priority .}}</span>{{end}}<span class="tag {{tone $v.Status}}">{{$v.Status}}</span>{{with $v.Item.Repo}}<span class="tag">{{.}}</span>{{end}}{{with $v.Item.Kind}}<span class="tag">{{.}}</span>{{end}}</div>
+{{with $v.Risk}}<div class="risk">⚠ Data a rischio: {{.}}</div>{{end}}
+{{if and $v.Item.Held $v.Item.HoldReason}}<div class="risk"><b>{{if eq $v.Item.HoldKind "captain"}}Decisione in attesa{{else}}In sospeso{{with $v.Item.HoldKind}} ({{.}}){{end}}{{end}}</b><div class="text">{{$v.Item.HoldReason}}</div></div>{{end}}
+<div class="two">
+<div class="stack">
+<div class="box">
+{{range $v.Sections}}<h2>{{.Title}}</h2><div class="text">{{.Text}}</div>{{else}}<p class="mut">Nessuna descrizione.</p>{{end}}
+</div>
+<section class="box">
+<h3>Esecuzioni <span class="mut">· dai registri di firstmate</span></h3>
+{{range $v.Runs}}{{template "run" .}}{{with .Detail}}<div class="mut">{{.}}</div>{{end}}{{else}}<p class="mut">Nessuna esecuzione registrata.</p>{{end}}
+</section>
+{{if $v.Children}}
+<section class="box">
+<h3>Sotto questo elemento{{with $v.Progress}} <span class="mut">· {{.}}</span>{{end}}</h3>
+{{range $v.Children}}<div class="tk"><b><a href="{{href .Home .ID}}">{{.ID}}</a></b><span class="sp">{{.Title}}</span><span class="tag">{{if eq .State "done"}}chiuso{{else}}aperto{{end}}</span></div>{{end}}
+</section>
+{{end}}
+</div>
+<div class="stack">
+<section class="box">
+<h3>Campi</h3>
+<dl class="kv">
+<dt>Casa</dt><dd>{{$v.Item.Home}}{{if $v.Item.Archived}} (archivio){{end}}</dd>
+<dt>Stato nel backlog</dt><dd>{{if eq $v.Item.State "done"}}chiuso{{else if eq $v.Item.State "in_flight"}}in corso{{else}}in coda{{end}}</dd>
+{{with $v.Item.Kind}}<dt>Tipo</dt><dd>{{.}}</dd>{{end}}
+{{with $v.Item.Repo}}<dt>Progetto</dt><dd>{{.}}</dd>{{end}}
+{{with $v.Item.Priority}}<dt>Priorità</dt><dd>{{priority .}}</dd>{{end}}
+{{with $v.Keys.Parent}}<dt>Sotto a</dt><dd>{{.}}</dd>{{end}}
+{{if not $v.Keys.Target.IsZero}}<dt>Data obiettivo</dt><dd>{{date $v.Keys.Target}}</dd>{{end}}
+{{with $v.Keys.Commitment}}<dt>Impegno</dt><dd>{{.}}</dd>{{end}}
+{{with $v.Item.Created}}<dt>Creato</dt><dd>{{.}}</dd>{{end}}
+{{with $v.Item.Closed}}<dt>Chiuso</dt><dd>{{.}}</dd>{{end}}
+{{with $v.Item.BlockedBy}}<dt>Dipende da</dt><dd>{{join .}}</dd>{{end}}
+{{if $v.Blocks}}<dt>Blocca</dt><dd>{{range $v.Blocks}}<div><a href="{{href .Home .ID}}">{{.ID}}</a> {{.Title}}</div>{{end}}</dd>{{end}}
+{{range $v.Item.Links}}<dt>{{if eq .Kind "pr"}}MR/PR{{else if eq .Kind "report"}}Rapporto{{else}}{{.Kind}}{{end}}</dt><dd>{{if webURL .URL}}{{template "change" .URL}}{{else}}{{.URL}}{{end}}</dd>{{end}}
+</dl>
+</section>
+<section class="box">
+<h3>Ticket di supporto</h3>
+{{with $v.Keys.Tickets}}<div class="text">{{.}}</div>{{else}}<p class="mut">Nessuno collegato.</p>{{end}}
+</section>
+</div>
+</div>
+{{end}}

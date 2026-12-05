@@ -96,6 +96,33 @@ jobs:
       - name: Prove complete regression partition
         run: bin/fm-test-run.sh --check-coverage
 
+  # The Go module behind bin/fm-dashboard.sh; the version comes from its go.mod.
+  # tasks-axi is installed because the loader test reads fixtures through it.
+  dashboard:
+    name: Dashboard
+    runs-on: ubuntu-latest
+    if: ${{ !(github.event_name == 'push' && vars.FM_CI_SKIP_PUSH == '1') }}
+    # Normal tier (see the timeout policy above).
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: dashboard/go.mod
+          cache: false
+      - name: Install tasks-axi
+        run: |
+          set -eu
+          npm install -g tasks-axi
+          tasks-axi --version
+      - name: Check formatting, vet and test
+        working-directory: dashboard
+        run: |
+          set -eu
+          [ -z "$(gofmt -l .)" ] || { gofmt -d .; exit 1; }
+          go vet ./...
+          go test ./...
+
   # Two duration-balanced portable parallel shards of the Phase 2 proven-isolated
   # set only. Composition owner: bin/fm-test-run.sh (docs/fm-test-portable-shards.md).
   tests-portable-parallel-1:

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false,"historyEnabled":false}'>
+<title>{{.Title}} · firstmate</title>
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/app.js"></script>
+<script src="/static/htmx-2.0.11.min.js" defer></script>
+</head>
+<body>
+<header class="top">
+<b>⚓ firstmate</b>
+<nav class="main">
+<span class="soon" title="La coda arriva con il passo successivo">Serve te</span>
+<a href="/board"{{if eq .Nav "board"}} aria-current="page"{{end}}>Board</a>
+<a href="/piano"{{if eq .Nav "piano"}} aria-current="page"{{end}}>Piano</a>
+</nav>
+<span class="sp"></span>
+<span class="mut desk">sola lettura · solo rete Tailscale</span>
+<button type="button" id="tema" aria-label="Tema chiaro o scuro">◐</button>
+</header>
+<main id="main" hx-get="{{.Self}}" hx-trigger="every 30s" hx-select="#main" hx-swap="outerHTML">
+{{range .Warnings}}<div class="risk">⚠ {{.}}</div>{{end}}
+{{block "content" .}}{{end}}
+<p class="stamp mut">Dati letti il {{clock .Taken}}</p>
+</main>
+</body>
+</html>
+
+{{define "remote"}}{{range .Remote}}<div class="note"><b>{{.Name}}</b> ({{.Remote}}): non ancora raggiungibile, il suo piano e le sue esecuzioni non sono in questa pagina.</div>{{end}}{{end}}
+
+{{define "filters"}}{{if .Projects}}<div class="filtri"><span class="mut">Progetto</span>
+<a class="btn" href="/{{.Nav}}"{{if not .Project}} aria-current="true"{{end}}>Tutti</a>
+{{range .Projects}}<a class="btn" href="{{filter (print "/" $.Nav) .}}"{{if eq . $.Project}} aria-current="true"{{end}}>{{.}}</a>{{end}}
+</div>{{end}}{{end}}
+
+{{define "change"}}{{with webURL .}}<a class="tag" href="{{.}}" target="_blank" rel="noopener">{{mrLabel .}}</a>{{end}}{{with ciURL .}} <a class="tag" href="{{.}}" target="_blank" rel="noopener">CI</a>{{end}}{{end}}
+
+{{define "run"}}<div class="exec">
+<div class="row"><span class="tag {{tone .State}}">{{runLabel .State}}</span><span>{{.Home}}{{with .Kind}} · {{.}}{{end}}{{with .Harness}} · {{.}}{{end}}{{with .Model}} {{.}}{{end}}{{with since .Started}} · avviata da {{.}}{{end}}</span></div>
+{{with .Note}}<div class="mut last">{{.}}</div>{{end}}
+{{if .PR}}<div class="row">{{template "change" .PR}}</div>{{end}}
+</div>{{end}}

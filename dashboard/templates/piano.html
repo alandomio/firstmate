@@ -1,0 +1,69 @@
+{{define "content"}}
+<h1>Piano e roadmap</h1>
+{{template "remote" .}}
+{{template "filters" .}}
+<h2>Roadmap · date obiettivo</h2>
+<div class="road">
+{{range .Data.Roadmap}}
+{{$why := risk .}}
+<div class="box{{if $why}} r{{end}}">
+<div class="giorno">{{day .Keys.Target}}</div>
+<div class="mut">{{away .Keys.Target}}</div>
+<b><a href="{{href .Home .ID}}">{{.ID}}</a> · {{.Title}}</b>
+{{with .Keys.Commitment}}<div class="mut">{{.}}</div>{{end}}
+{{if $why}}<span class="tag ko">a rischio</span><div class="mut">{{$why}}</div>{{else}}<span class="tag ok">in linea</span>{{end}}
+</div>
+{{else}}<p class="mut">Nessuna data obiettivo.</p>{{end}}
+</div>
+
+<h2>Epic → storie → task</h2>
+{{range .Data.Epics}}{{template "epic" (args . $.Data.Status)}}{{else}}<p class="mut">Nessuna epic nel piano.</p>{{end}}
+
+{{if .Data.Loose}}
+<h2>Fuori da un'epic</h2>
+<section class="box">
+{{range .Data.Loose}}
+{{if eq .Level "story"}}{{template "story" (args . $.Data.Status)}}{{else}}{{template "leaf" (args . $.Data.Status)}}{{end}}
+{{end}}
+</section>
+{{end}}
+
+{{if .Data.Closed}}
+<details class="chiusi" id="chiusi">
+<summary><h2>Chiusi · {{len .Data.Closed}}</h2></summary>
+{{range .Data.Closed}}
+{{if eq .Level "epic"}}{{template "epic" (args . $.Data.Status)}}{{else}}<section class="box epic">{{if eq .Level "story"}}{{template "story" (args . $.Data.Status)}}{{else}}{{template "leaf" (args . $.Data.Status)}}{{end}}</section>{{end}}
+{{end}}
+</details>
+{{end}}
+{{end}}
+
+{{define "epic"}}
+<section class="box epic">
+<div class="row">{{with .Node.Repo}}<span class="tag">{{.}}</span>{{end}}<h3><a href="{{href .Node.Home .Node.ID}}">{{.Node.ID}}</a> · {{.Node.Title}}</h3><span class="sp"></span>{{template "progress" .Node}}</div>
+{{template "goal" .Node}}
+{{range .Node.Children}}
+{{if eq .Level "story"}}{{template "story" (args . $.Status)}}{{else}}{{template "leaf" (args . $.Status)}}{{end}}
+{{end}}
+</section>
+{{end}}
+
+{{define "progress"}}<span class="progress"><progress max="100" value="{{percent .}}"></progress> {{fraction .}}</span>{{end}}
+
+{{define "goal"}}{{if not .Keys.Target.IsZero}}<div><b>entro {{day .Keys.Target}}</b> <span class="mut">{{.Keys.Commitment}}</span></div>{{end}}{{with risk .}}<div class="risk">⚠ Data a rischio: {{.}}</div>{{end}}{{end}}
+
+{{define "story"}}
+<div class="story">
+<div class="row"><b><a href="{{href .Node.Home .Node.ID}}">{{.Node.ID}}</a> · {{.Node.Title}}</b>{{template "progress" .Node}}</div>
+{{template "goal" .Node}}
+{{range .Node.Children}}{{template "leaf" (args . $.Status)}}{{end}}
+</div>
+{{end}}
+
+{{define "leaf"}}
+<div class="tk">
+<b><a href="{{href .Node.Home .Node.ID}}">{{.Node.ID}}</a></b><span class="sp">{{.Node.Title}}</span>
+{{$s := index .Status .Node}}<span class="tag {{tone $s}}">{{$s}}</span>
+{{if .Node.BlockedBy}}<span class="tag">dipende da {{join .Node.BlockedBy}}</span>{{end}}
+</div>
+{{end}}
