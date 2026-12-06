@@ -622,6 +622,14 @@ if [ -e "$CONFIG/wait-no-turns" ]; then
   WAIT_BLOCK="$WAIT_SECTION"$'\n\n'
 fi
 
+# The knowledge card every ship and scout worker leaves for the task feed
+# (bin/fm-task-feed.sh). Emitted only when config/task-feed.json is present.
+CARD_BLOCK=
+if [ -e "$CONFIG/task-feed.json" ]; then
+  CARD_LANGUAGE=$(jq -r '.language // "English"' "$CONFIG/task-feed.json" 2>/dev/null) || CARD_LANGUAGE=English
+  CARD_BLOCK="# Knowledge card"$'\n'"Before your first \`done:\` or \`failed:\` line, read and follow \`$FM_ROOT/.agents/skills/task-card/SKILL.md\` and write the card, in $CARD_LANGUAGE, to \`$DATA/$ID/portolano.md\`; you may write that one file outside the worktree."$'\n\n'
+fi
+
 if [ "$KIND" = secondmate ]; then
 SECONDMATE_PROJECTS=""
 idx=1
@@ -951,7 +959,7 @@ $WAIT_BLOCK$INBOX_SECTION
 
 $SUBAGENT_SECTION
 
-# Definition of done
+$CARD_BLOCK# Definition of done
 Write your findings to \`$DATA/$ID/report.md\`.
 The report must stand alone: what you did, what you found, the evidence (commands run, output, file:line references), and what you recommend.
 $LAVISH_LINE
@@ -1061,7 +1069,7 @@ A project's \`AGENTS.md\` or \`CLAUDE.md\` is loaded into every agent session in
 A correction edits only the wrong text: do not run \`$FM_ROOT/bin/fm-ensure-agents-md.sh\`, create either file, or add sections, headings, or pointers alongside it.
 Durable project-intrinsic knowledge this task produced is never added here: raise it as a \`note [at=<epoch>]: CANDIDATE - {finding}\` status line (Rule 4) and let firstmate route it.
 
-$DOD
+$CARD_BLOCK$DOD
 EOF
 append_brief_include
 PLACEHOLDERS="replace {TASK}, {FIRSTMATE_SPEC}, {RECALL_FOUND}, {RECALL_CHANGED}"
