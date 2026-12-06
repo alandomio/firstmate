@@ -11,6 +11,8 @@
 <div class="box">
 {{range $v.Sections}}<h2>{{.Title}}</h2><div class="text">{{.Text}}</div>{{else}}<p class="mut">Nessuna descrizione.</p>{{end}}
 </div>
+{{range $v.PipelineErrs}}<div class="risk">⚠ {{.}}</div>{{end}}
+{{range $v.Pipelines}}{{template "pipeline" .}}{{end}}
 <section class="box">
 <h3>Esecuzioni <span class="mut">· dai registri di firstmate</span></h3>
 {{range $v.Runs}}{{template "run" .}}{{with .Detail}}<div class="mut">{{.}}</div>{{end}}{{else}}<p class="mut">Nessuna esecuzione registrata.</p>{{end}}
@@ -47,4 +49,14 @@
 </section>
 </div>
 </div>
+{{end}}
+
+{{define "pipeline"}}
+<section class="box">
+<h3>Verifica no-mistakes <span class="mut">· {{.Home}} · {{.Task}}</span></h3>
+<div class="row"><span class="tag {{stepTone .Status}}">{{stepLabel .Status}}</span>{{if .Current}}<span>Passo attuale: <b>{{.Current}}</b></span>{{end}}<span class="sp"></span>{{if .PR}}{{template "change" .PR}}{{end}}</div>
+{{if .RoundsUnread}}<p class="mut">Giri di revisione non letti.</p>{{else}}<p><b>Giri di revisione: {{len .Rounds}}</b> · {{.ReviewFindings}} rilievi in tutto{{range .Rounds}} <span class="tag">giro {{.Number}}: {{.Findings}}</span>{{end}}</p>{{end}}
+{{range .Steps}}<div class="tk"><b>{{.Name}}</b><span class="sp"></span>{{if .Findings}}<span class="mut">{{.Findings}} rilievi aperti</span>{{end}}{{with duration .Duration}}<span class="mut">{{.}}</span>{{end}}<span class="tag {{stepTone .Status}}">{{stepLabel .Status}}</span></div>{{end}}
+<p class="mut">Esecuzione {{.RunID}}</p>
+</section>
 {{end}}

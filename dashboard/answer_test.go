@@ -1,0 +1,240 @@
+package main
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// guardedStubs replaces the guarded commands with ones that record how they
+// were called: home, arguments, stdin and any decision file.
+func guardedStubs(t *testing.T) (root, log string) {
+	t.Helper()
+	root = t.TempDir()
+	log = filepath.Join(root, "calls")
+	for _, name := range []string{"fm-send.sh", "fm-captain-hold.sh", "fm-inbox.sh"} {
+		write(t, root, "bin/"+name, `#!/bin/sh
+{
+  printf 'CMD %s home=%s' "${0##*/}" "$FM_HOME"
+  printf ' [%s]' "$@"
+  printf '\n'
+  case ${0##*/} in
+    fm-captain-hold.sh) printf 'DECISION '; cat "$4" ;;
+    fm-inbox.sh) printf 'NOTE '; cat ;;
+  esac
+} >> '`+log+`'
+if [ -e '`+root+`/fail-'"${0##*/}" ]; then echo 'refused by the guard' >&2; exit 1; fi
+`)
+	}
+	return root, log
+}
+
+type answeringLoader struct {
+	fixedLoader
+	source    *Source
+	decisions []Decision
+}
+
+func (a answeringLoader) Decisions(context.Context, []Home) ([]Decision, []string) {
+	return a.decisions, nil
+}
+func (a answeringLoader) Answer(ctx context.Context, snap *Snapshot, card Ask, text string) (bool, error) {
+	return a.source.Answer(ctx, snap, card, text)
+}
+
+type answerFixture struct {
+	server              *Server
+	root, log, main, mt string
+}
+
+func newAnswerFixture(t *testing.T) answerFixture {
+	t.Helper()
+	root, log := guardedStubs(t)
+	main, mate := t.TempDir(), t.TempDir()
+	hold := func(home, id, kind string) Item {
+		return Item{Home: home, ID: id, State: "queued", Kind: kind, Title: "T " + id, HoldKind: "captain", Held: true,
+			HoldReason: "Opzioni: (1) riavviare (2) attendere. Raccomandazione: 1."}
+	}
+	snap := &Snapshot{Taken: testNow,
+		Homes: []Home{{Name: MainHome, Path: main}, {Name: "mate", Path: mate}},
+		Items: []Item{hold(MainHome, "question", "captain"), hold("mate", "work", "ship")},
+	}
+	loader := answeringLoader{fixedLoader{snap}, &Source{Root: root, Home: main}, []Decision{
+		{Home: MainHome, Task: "crew", Key: "k1", Verb: "needs-decision", Note: "quale?"},
+		{Home: MainHome, Task: "dead", Key: "k2", Verb: "needs-decision", Note: "quale?", Gone: true},
+	}}
+	s, err := NewServer(loader, []string{"100.64.0.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.now = func() time.Time { return testNow }
+	s.refold(snap.Homes)
+	return answerFixture{s, root, log, main, mate}
+}
+
+func (f answerFixture) form(t *testing.T, id, action, text string) url.Values {
+	t.Helper()
+	for _, c := range f.server.queue(f.server.snapshot()).all() {
+		if c.ID == id {
+			return url.Values{"csrf": {f.server.token}, "id": {id}, "versione": {c.Version()}, "azione": {action}, "testo": {text}}
+		}
+	}
+	t.Fatalf("no card %s", id)
+	return nil
+}
+
+func (f answerFixture) post(form url.Values, header ...string) int {
+	r := httptest.NewRequest(http.MethodPost, answerPath, strings.NewReader(form.Encode()))
+	r.Host = "100.64.0.1:8787"
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	for i := 0; i+1 < len(header); i += 2 {
+		r.Header.Set(header[i], header[i+1])
+	}
+	w := httptest.NewRecorder()
+	f.server.Handler().ServeHTTP(w, r)
+	f.server.sends.Wait()
+	return w.Code
+}
+
+func (f answerFixture) calls(t *testing.T) string {
+	t.Helper()
+	raw, err := os.ReadFile(f.log)
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+func (f answerFixture) wantCalls(t *testing.T, want ...string) {
+	t.Helper()
+	got := f.calls(t)
+	for _, w := range want {
+		if !strings.Contains(got, w) {
+			t.Errorf("calls lack %q:\n%s", w, got)
+		}
+	}
+}
+
+func TestAnswerToWorkerGoesThroughSend(t *testing.T) {
+	f := newAnswerFixture(t)
+	form := f.form(t, "s:principale:crew:k1", "testo", "--key Escape")
+	if code := f.post(form, "Origin", "http://100.64.0.1:8787", "Sec-Fetch-Site", "same-origin"); code != http.StatusSeeOther {
+		t.Fatalf("code = %d", code)
+	}
+	f.wantCalls(t, "CMD fm-send.sh home="+f.main+" [crew] [--resolve-key] [k1] [Risposta del capitano (dalla dashboard): --key Escape]",
+		"CMD fm-inbox.sh home="+f.main+" [note] [--request-id] [dashboard-", "crew [key=k1]")
+	// A second tap on the same page sends nothing more.
+	f.post(form)
+	if n := strings.Count(f.calls(t), "CMD fm-send.sh"); n != 1 {
+		t.Errorf("sends = %d", n)
+	}
+}
+
+func TestAnswerToHoldGoesThroughCaptainHold(t *testing.T) {
+	f := newAnswerFixture(t)
+	if code := f.post(f.form(t, "h:principale:question", "opzione-2", "")); code != http.StatusSeeOther {
+		t.Fatalf("code = %d", code)
+	}
+	f.wantCalls(t, "CMD fm-captain-hold.sh home="+f.main+" [answer] [question] [--decision-file]",
+		"DECISION Risposta del capitano (dalla dashboard): opzione 2: attendere.", "CMD fm-inbox.sh")
+	if strings.Contains(f.calls(t), "[--release]") {
+		t.Error("answering a question row must close it")
+	}
+	// Dismissing the question held on a work item keeps the item, in its home.
+	f.post(f.form(t, "h:mate:work", "chiudi", ""))
+	f.wantCalls(t, "CMD fm-captain-hold.sh home="+f.mt+" [answer] [work] [--decision-file]", "[--release]",
+		"DECISION Risposta del capitano (dalla dashboard): "+dismissal)
+	if body := f.page(t); strings.Contains(body, `id="h:principale:question"`) || !strings.Contains(body, "Risposte inviate da qui · 2") {
+		t.Error("a delivered answer must leave the queue and be listed")
+	}
+}
+
+func (f answerFixture) page(t *testing.T) string {
+	t.Helper()
+	r := httptest.NewRequest(http.MethodGet, "/serve-te", nil)
+	r.Host = "100.64.0.1"
+	w := httptest.NewRecorder()
+	f.server.Handler().ServeHTTP(w, r)
+	if w.Code != http.StatusOK {
+		t.Fatalf("serve-te: %d %s", w.Code, w.Body)
+	}
+	return w.Body.String()
+}
+
+func TestServeTePage(t *testing.T) {
+	f := newAnswerFixture(t)
+	body := f.page(t)
+	for _, want := range []string{"Serve te · 4", "riavviare", "Scegli 1", "Raccomandazione: 1.", f.server.token,
+		`action="/serve-te/rispondi"`, "Chiudi senza risposta", "Il lavoratore di questa domanda non c'è più"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+}
+
+func TestRefusedAnswerStaysVisible(t *testing.T) {
+	f := newAnswerFixture(t)
+	write(t, f.root, "fail-fm-send.sh", "")
+	f.post(f.form(t, "s:principale:crew:k1", "testo", "sì"))
+	body := f.page(t)
+	if !strings.Contains(body, "risposta non inviata") || !strings.Contains(body, "refused by the guard") || !strings.Contains(body, `id="s:principale:crew:k1"`) {
+		t.Errorf("the refusal is not shown:\n%s", body)
+	}
+	if strings.Contains(f.calls(t), "fm-inbox.sh") {
+		t.Error("firstmate was told about an answer that was not sent")
+	}
+}
+
+func TestAnswerRefusals(t *testing.T) {
+	f := newAnswerFixture(t)
+	good := f.form(t, "s:principale:crew:k1", "testo", "sì")
+	with := func(key, value string) url.Values {
+		v := url.Values{}
+		for k, list := range good {
+			v[k] = list
+		}
+		v.Set(key, value)
+		return v
+	}
+	for name, tc := range map[string]struct {
+		form   url.Values
+		header []string
+		want   int
+	}{
+		"no token":       {with("csrf", ""), nil, http.StatusForbidden},
+		"wrong token":    {with("csrf", "nope"), nil, http.StatusForbidden},
+		"foreign origin": {good, []string{"Origin", "http://evil.example"}, http.StatusForbidden},
+		"opaque origin":  {good, []string{"Origin", "null"}, http.StatusForbidden},
+		"cross site":     {good, []string{"Sec-Fetch-Site", "cross-site"}, http.StatusForbidden},
+		"changed card":   {with("versione", "old"), nil, http.StatusConflict},
+		"unknown card":   {with("id", "s:principale:crew:zzz"), nil, http.StatusConflict},
+		"dead worker":    {f.form(t, "s:principale:dead:k2", "testo", "sì"), nil, http.StatusConflict},
+		"empty text":     {with("testo", "  "), nil, http.StatusBadRequest},
+		"unknown option": {with("azione", "opzione-9"), nil, http.StatusBadRequest},
+		"oversized text": {with("testo", strings.Repeat("a", answerLimit+1)), nil, http.StatusBadRequest},
+	} {
+		if code := f.post(tc.form, tc.header...); code != tc.want {
+			t.Errorf("%s = %d, want %d", name, code, tc.want)
+		}
+	}
+	for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodDelete} {
+		if w := request(t, method, answerPath, "100.64.0.1"); w.Code != http.StatusMethodNotAllowed {
+			t.Errorf("%s = %d", method, w.Code)
+		}
+	}
+	if w := request(t, http.MethodPost, "/serve-te", "100.64.0.1"); w.Code != http.StatusMethodNotAllowed {
+		t.Errorf("POST /serve-te = %d", w.Code)
+	}
+	if w := request(t, http.MethodPost, answerPath, "evil.example"); w.Code != http.StatusForbidden {
+		t.Errorf("foreign host = %d", w.Code)
+	}
+	if got := f.calls(t); got != "" {
+		t.Errorf("a refused request ran a command:\n%s", got)
+	}
+}

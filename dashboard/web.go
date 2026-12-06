@@ -1,6 +1,6 @@
 package main
 
-// Server-rendered pages. Every route is a read.
+// Server-rendered pages. Every route but answerPath is a read.
 
 import (
 	"bytes"
@@ -10,10 +10,12 @@ import (
 	"html/template"
 	"io/fs"
 	"log"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -31,6 +33,9 @@ const (
 type Loader interface {
 	Load(ctx context.Context) *Snapshot
 	FullItem(ctx context.Context, snap *Snapshot, it Item) (Item, error)
+	Decisions(ctx context.Context, homes []Home) ([]Decision, []string)
+	Pipeline(ctx context.Context, home Home, task string) (*Pipeline, error)
+	Answer(ctx context.Context, snap *Snapshot, card Ask, text string) (delivered bool, err error)
 }
 
 type Server struct {
@@ -44,15 +49,31 @@ type Server struct {
 	readAt     time.Time // when the load of snap finished
 	refreshing bool
 	load       sync.Mutex
+
+	// Open decisions are read apart from the snapshot: they can take minutes
+	// the first time. All guarded by mu.
+	decisions    []Decision
+	foldWarnings []string
+	foldedFrom   time.Time // start of the read that gave decisions
+	foldedAt     time.Time // its end; zero asks for a new read
+	folding      bool
+
+	token string // CSRF token of the answer form
+	sent  map[string]*Sending
+	sends sync.WaitGroup
 }
 
 // NewServer accepts requests addressed to one of hosts or to a *.ts.net name.
 func NewServer(loader Loader, hosts []string) (*Server, error) {
-	s := &Server{loader: loader, hosts: map[string]bool{}, now: time.Now, pages: map[string]*template.Template{}}
+	token, err := newToken()
+	if err != nil {
+		return nil, err
+	}
+	s := &Server{loader: loader, hosts: map[string]bool{}, now: time.Now, pages: map[string]*template.Template{}, token: token, sent: map[string]*Sending{}}
 	for _, h := range hosts {
 		s.hosts[strings.ToLower(h)] = true
 	}
-	for _, page := range []string{"board", "piano", "task"} {
+	for _, page := range []string{"serve-te", "board", "piano", "task"} {
 		t, err := template.New("layout.html").Funcs(s.funcs()).ParseFS(assets, "templates/layout.html", "templates/"+page+".html")
 		if err != nil {
 			return nil, err
@@ -69,20 +90,26 @@ func (s *Server) Handler() http.Handler {
 		panic(err)
 	}
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(static)))
-	mux.Handle("GET /{$}", http.RedirectHandler("/board", http.StatusFound))
+	mux.Handle("GET /{$}", http.RedirectHandler("/serve-te", http.StatusFound))
+	mux.HandleFunc("GET /serve-te", s.serveTe)
+	mux.HandleFunc("POST "+answerPath, s.answer)
 	mux.HandleFunc("GET /board", s.board)
 	mux.HandleFunc("GET /piano", s.plan)
 	mux.HandleFunc("GET /task/{home}/{id}", s.task)
 	return s.guard(mux)
 }
 
-// guard keeps the server read-only and refuses foreign Host names, so a web
-// page elsewhere cannot rebind its own name to this address and read it.
+// guard refuses every write but the answer endpoint, and foreign Host names, so
+// a web page elsewhere cannot rebind its own name to this address and read it.
 func (s *Server) guard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			w.Header().Set("Allow", "GET, HEAD")
-			http.Error(w, "sola lettura", http.StatusMethodNotAllowed)
+		allow := "GET, HEAD"
+		if r.URL.Path == answerPath {
+			allow = "POST"
+		}
+		if !slices.Contains(strings.Split(allow, ", "), r.Method) {
+			w.Header().Set("Allow", allow)
+			http.Error(w, "metodo non ammesso", http.StatusMethodNotAllowed)
 			return
 		}
 		host, _, err := net.SplitHostPort(r.Host)
@@ -95,9 +122,10 @@ func (s *Server) guard(next http.Handler) http.Handler {
 			return
 		}
 		h := w.Header()
-		h.Set("Content-Security-Policy", "default-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+		h.Set("Content-Security-Policy", "default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 		h.Set("Cache-Control", "no-store")
-		h.Set("Referrer-Policy", "no-referrer")
+		// Not no-referrer: that makes a form post send "Origin: null".
+		h.Set("Referrer-Policy", "same-origin")
 		h.Set("X-Content-Type-Options", "nosniff")
 		next.ServeHTTP(w, r)
 	})
@@ -143,6 +171,78 @@ func (s *Server) refresh() *Snapshot {
 	defer s.mu.Unlock()
 	s.snap, s.readAt, s.refreshing = snap, s.now(), false
 	return snap
+}
+
+// foldedDecisions returns the last read of the open decisions at once and
+// starts a new one in the background when that read is no longer fresh.
+func (s *Server) foldedDecisions(homes []Home) ([]Decision, []string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.folding && (s.foldedAt.IsZero() || s.now().Sub(s.foldedAt) >= freshFor) {
+		s.folding = true
+		go s.refold(homes)
+	}
+	return s.decisions, s.foldWarnings, !s.foldedFrom.IsZero()
+}
+
+func (s *Server) refold(homes []Home) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*foldTimeout)
+	defer cancel()
+	start, wall := s.now(), time.Now()
+	decisions, warnings := s.loader.Decisions(ctx, homes)
+	log.Printf("%d open decisions read in %s, %d warnings", len(decisions), time.Since(wall).Round(100*time.Millisecond), len(warnings))
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.decisions, s.foldWarnings, s.foldedFrom, s.foldedAt, s.folding = decisions, warnings, start, s.now(), false
+}
+
+func (s *Server) queue(snap *Snapshot) Queue {
+	decisions, _, _ := s.foldedDecisions(snap.Homes)
+	return buildQueue(snap, decisions, s.now())
+}
+
+type queueView struct {
+	Groups  []queueGroup
+	Total   int
+	Pending bool // the status logs have not been read yet
+	Done    []Sending
+	Sending map[string]Sending
+	Token   string
+}
+
+type queueGroup struct {
+	ID, Title string
+	Folded    bool
+	Cards     []Ask
+}
+
+func (s *Server) serveTe(w http.ResponseWriter, r *http.Request) {
+	snap := s.snapshot()
+	p := s.newPage(snap, r, "serve-te", "Serve te")
+	decisions, warnings, ready := s.foldedDecisions(snap.Homes)
+	p.Warnings = slices.Concat(p.Warnings, warnings)
+	q := buildQueue(snap, decisions, s.now())
+	seen := map[string]bool{}
+	for _, c := range q.all() {
+		if c.Project != "" {
+			seen[c.Project] = true
+		}
+	}
+	p.Projects = slices.Sorted(maps.Keys(seen))
+	q, done, sending := s.outcomes(q, snap.Taken)
+	if p.Project != "" {
+		other := func(c Ask) bool { return c.Project != p.Project }
+		q.Recent, q.Old, q.Deferred = slices.DeleteFunc(q.Recent, other), slices.DeleteFunc(q.Old, other), slices.DeleteFunc(q.Deferred, other)
+	}
+	p.Data = queueView{
+		Total: q.Total(), Pending: !ready, Done: done, Sending: sending, Token: s.token,
+		Groups: []queueGroup{
+			{"recenti", "Ultimi 7 giorni", false, q.Recent},
+			{"vecchie", "Più vecchie di 7 giorni", true, q.Old},
+			{"rimandate", "Rimandate a una data", true, q.Deferred},
+		},
+	}
+	s.render(w, "serve-te", p)
 }
 
 type page struct {
@@ -295,6 +395,9 @@ type taskView struct {
 	Runs     []Run
 	Risk     string
 	Progress string
+
+	Pipelines    []*Pipeline
+	PipelineErrs []string
 }
 
 func (s *Server) task(w http.ResponseWriter, r *http.Request) {
@@ -323,6 +426,20 @@ func (s *Server) task(w http.ResponseWriter, r *http.Request) {
 	keys, body := parseKeys(it.Body)
 	v := taskView{Item: it, Keys: keys, Sections: sections(body), Runs: runsOf(snap, it)}
 	v.Status = statusOf(it, v.Runs, s.now())
+	for _, run := range v.Runs {
+		for _, h := range snap.Homes {
+			if h.Name != run.Home || h.Remote != "" {
+				continue
+			}
+			pipeline, err := s.loader.Pipeline(r.Context(), h, run.ID)
+			if err != nil {
+				log.Printf("pipeline %s: %v", run.ID, err)
+				v.PipelineErrs = append(v.PipelineErrs, "stato della verifica non letto: "+err.Error())
+			} else if pipeline != nil {
+				v.Pipelines = append(v.Pipelines, pipeline)
+			}
+		}
+	}
 
 	plan := buildPlan(snap.Items)
 	byID := map[string][]*Node{}
@@ -393,12 +510,20 @@ func mrLabel(u string) string {
 	return "PR #" + m[2]
 }
 
+// cardArgs passes a card and what its form needs to a nested template.
+type cardArgs struct {
+	Card    Ask
+	Token   string
+	Running bool
+}
+
 func (s *Server) funcs() template.FuncMap {
 	return template.FuncMap{
 		"href": func(home, id string) string {
 			return "/task/" + url.PathEscape(home) + "/" + url.PathEscape(id)
 		},
 		"webURL":  webURL,
+		"card":    func(c Ask, v queueView) cardArgs { return cardArgs{c, v.Token, v.Sending[c.ID].Running} },
 		"ciURL":   ciURL,
 		"mrLabel": mrLabel,
 		"filter": func(path, project string) string {
@@ -455,6 +580,33 @@ func (s *Server) funcs() template.FuncMap {
 		"fraction": func(n *Node) string {
 			done, total := n.Progress()
 			return fmt.Sprintf("%d/%d", done, total)
+		},
+		"duration": func(d time.Duration) string {
+			if d <= 0 {
+				return ""
+			}
+			return d.Round(time.Second).String()
+		},
+		"stepLabel": func(state string) string {
+			if l, ok := map[string]string{"completed": "fatto", "running": "in corso", "pending": "da fare", "skipped": "saltato",
+				"failed": "fallito", "awaiting_approval": "attende risposta", "fix_review": "attende risposta", "fixing": "in correzione",
+				"cancelled": "annullato", "passed": "superata", "checks-passed": "controlli superati"}[state]; ok {
+				return l
+			}
+			return state
+		},
+		"stepTone": func(state string) string {
+			switch state {
+			case "completed", "passed", "checks-passed":
+				return "ok"
+			case "running", "fixing":
+				return "wip"
+			case "awaiting_approval", "fix_review":
+				return "att"
+			case "failed":
+				return "ko"
+			}
+			return ""
 		},
 		"join": func(v []string) string { return strings.Join(v, ", ") },
 		"runLabel": func(state string) string {
