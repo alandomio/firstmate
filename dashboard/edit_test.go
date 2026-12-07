@@ -310,7 +310,7 @@ func TestUnnotifiedChangeIsShown(t *testing.T) {
 func TestBodySplitAndJoin(t *testing.T) {
 	body := "Decisione: «target: 2026-01-01»\ntarget: 2026-01-01\nNote.\nparent: `E-1`\ntickets: T-1\ntarget: 2026-12-20\ncommitment: cliente"
 	got := splitBody(body)
-	want := planText{Notes: "Decisione: «target: 2026-01-01»\ntarget: 2026-01-01\nNote.\ntickets: T-1", Parent: "E-1", Target: "2026-12-20", Commitment: "cliente"}
+	want := planText{Notes: "Decisione: «target: 2026-01-01»\ntarget: 2026-01-01\nNote.\ntickets: T-1", Parent: "E-1", Target: "2026-12-20", Commitment: "cliente", targetLine: "2026-12-20"}
 	if got != want {
 		t.Fatalf("split = %#v", got)
 	}
@@ -329,21 +329,63 @@ func TestBodySplitAndJoin(t *testing.T) {
 	}
 }
 
-func TestTargetNotABareDateIsKeptAsWritten(t *testing.T) {
-	for _, line := range []string{"target: 2026-12-20 (provvisoria)", "target: fine mese"} {
-		was := splitBody("Contesto.\n" + line)
-		if was.Target != "" || !strings.HasSuffix(was.Notes, line) {
-			t.Errorf("%q split = %#v", line, was)
-		}
-		now := was
-		now.Notes += "\nAltro."
-		joined := joinBody(now, was)
-		if !strings.Contains(joined, line+"\n") || strings.HasSuffix(joined, "target:") {
-			t.Errorf("%q after a notes edit = %q", line, joined)
-		}
+func TestTargetIsKeptAsWritten(t *testing.T) {
+	was := splitBody("Contesto.\ntarget: 2026-12-20 (provvisoria)")
+	if was.Target != "2026-12-20" || was.Notes != "Contesto." {
+		t.Fatalf("split = %#v", was)
 	}
-	if k, _ := parseKeys(joinBody(planText{Notes: "target: 2026-12-20 (provvisoria)", Target: "2027-01-10"}, planText{})); k.Target.Format(time.DateOnly) != "2027-01-10" {
-		t.Errorf("a date set in the form does not win over the note: %v", k.Target)
+	now := was
+	now.Notes += "\nAltro."
+	if got := joinBody(now, was); got != "Contesto.\nAltro.\ntarget: 2026-12-20 (provvisoria)" {
+		t.Errorf("after a notes edit = %q", got)
+	}
+	now.Target = "2027-01-10"
+	if got := joinBody(now, was); !strings.HasSuffix(got, "\ntarget: 2027-01-10") {
+		t.Errorf("after a date change = %q", got)
+	}
+	now.Target = ""
+	if k, _ := parseKeys(joinBody(now, was)); !k.Target.IsZero() {
+		t.Errorf("a cleared date is still read: %v", k.Target)
+	}
+	// A target with no date is not the form's: it stays in the notes.
+	was = splitBody("Contesto.\ntarget: fine mese")
+	now = was
+	now.Notes += "\nAltro."
+	if was.Target != "" || joinBody(now, was) != "Contesto.\ntarget: fine mese\nAltro." {
+		t.Errorf("split = %#v, join = %q", was, joinBody(now, was))
+	}
+}
+
+func TestTaskEditKeepsKeysItHasNoFieldFor(t *testing.T) {
+	f := newEditFixture(t)
+	snap := f.server.snapshot()
+	snap.Items[2].Body = "parent: S-1\ntarget: 2026-12-20\ncommitment: cliente"
+	form := f.form("casa", MainHome, "id", "T-1", "versione", version(snap.Items[2]), "titolo", "Nuovo titolo", "progetto", "demo",
+		"priorita", "2", "sotto", "S-1", "note", "")
+	if w := f.post(savePath, form); w.Code != http.StatusSeeOther {
+		t.Fatalf("code = %d: %s", w.Code, w.Body)
+	}
+	if c := f.calls(t); strings.Contains(c, "--body-file") || strings.Contains(c, "tolto") {
+		t.Errorf("a title edit touched the body:\n%s", c)
+	}
+}
+
+func TestClearedKeyStaysCleared(t *testing.T) {
+	body := "parent: E-1\ncommitment: riunione\nNote.\nparent: E-2\ncommitment: cliente"
+	was := splitBody(body)
+	now := was
+	now.Parent, now.Commitment = "", ""
+	cleared := joinBody(now, was)
+	for i := 0; i < 2; i++ {
+		k, _ := parseKeys(cleared)
+		if k.Parent != "" || k.Commitment != "" {
+			t.Fatalf("round %d: %q reads parent %q, commitment %q", i, cleared, k.Parent, k.Commitment)
+		}
+		// A later notes edit must not bring the older lines back.
+		was = splitBody(cleared)
+		now = was
+		now.Notes += "\nAltro."
+		cleared = joinBody(now, was)
 	}
 }
 

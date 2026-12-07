@@ -140,13 +140,15 @@ func (s *Source) WritePlan(ctx context.Context, snap *Snapshot, c Change) (id st
 type planText struct {
 	Notes                      string
 	Parent, Target, Commitment string
+	targetLine                 string // the target as written, kept while its date is unchanged
 }
 
 var editedKeys = []string{"parent", "target", "commitment"}
 
 // splitBody takes out the effective (last) line of each edited key; every other
-// line, earlier quoted key lines and tickets included, stays in the notes. A
-// target that is not a bare date stays in the notes as written.
+// line, earlier quoted key lines and tickets included, stays in the notes. An
+// empty key line, which clears an earlier one, and a target with no date stay
+// in the notes as written.
 func splitBody(body string) planText {
 	lines := strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n")
 	last := map[string]int{}
@@ -165,13 +167,19 @@ func splitBody(body string) planText {
 		value := strings.TrimSpace(keyLine.FindStringSubmatch(lines[i])[2])
 		switch key {
 		case "parent":
-			t.Parent = strings.Trim(value, "`")
-		case "target":
-			if _, err := time.Parse(time.DateOnly, value); err != nil {
+			if t.Parent = strings.Trim(value, "`"); t.Parent == "" {
 				continue
 			}
-			t.Target = value
+		case "target":
+			if _, err := time.Parse(time.DateOnly, isoPrefix.FindString(value)); err != nil {
+				continue
+			}
+			t.Target = isoPrefix.FindString(value)
+			t.targetLine = value
 		case "commitment":
+			if value == "" {
+				continue
+			}
 			t.Commitment = value
 		}
 		drop[i] = true
@@ -201,7 +209,11 @@ func joinBody(t, was planText) string {
 	if t.Notes != "" {
 		lines = append(lines, t.Notes)
 	}
-	for _, kv := range [][3]string{{"parent", t.Parent, was.Parent}, {"target", t.Target, was.Target}, {"commitment", t.Commitment, was.Commitment}} {
+	target := t.Target
+	if target != "" && isoPrefix.FindString(t.targetLine) == target {
+		target = t.targetLine
+	}
+	for _, kv := range [][3]string{{"parent", t.Parent, was.Parent}, {"target", target, was.Target}, {"commitment", t.Commitment, was.Commitment}} {
 		switch {
 		case kv[1] != "":
 			lines = append(lines, kv[0]+": "+kv[1])
@@ -422,7 +434,6 @@ func readForm(r *http.Request, snap *Snapshot, v *editView) error {
 	} else if v.New && v.Level != "epic" {
 		return fmt.Errorf("scegli sotto quale %s va", levelNames[parentLevel(v.Level)])
 	}
-	v.Text.Target, v.Text.Commitment = "", ""
 	if v.Level != "task" {
 		if v.Text.Target = strings.TrimSpace(r.PostFormValue("data")); v.Text.Target != "" {
 			if _, err := time.Parse(time.DateOnly, v.Text.Target); err != nil {
