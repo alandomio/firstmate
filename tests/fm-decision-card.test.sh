@@ -197,10 +197,33 @@ test_hold_requires_and_stores_a_card() {
   (cd "$home" && tasks-axi show legacy --full) | grep -q '2099-03-01' || fail "the legacy deferral did not record its date"
   hold "$home" legacy --reason "pick A, B or C" >/dev/null 2>&1 || fail "re-holding a legacy hold with a new reason was refused"
   [ "$(reason_of "$home" legacy)" = "pick A, B or C" ] || fail "the legacy re-hold did not take its new reason"
+  hold "$home" legacy --until 2099-04-01 >/dev/null 2>&1 || fail "deferring an encoded legacy reason was refused"
+  [ "$(reason_of "$home" legacy)" = "pick A, B or C" ] || fail "the deferral did not keep the encoded reason: $(reason_of "$home" legacy)"
   pass "a hold needs a valid card, stores it in the body, and keeps it on re-hold"
+}
+
+# A secondmate's deferral of a card-less hold relays the kept reason to its
+# parent, never an empty note.
+test_legacy_deferral_relays_its_reason() {
+  [ -n "$TASKS_AXI_BIN" ] || { echo "skip: tasks-axi not found"; return 0; }
+  local parent mate channel
+  parent=$(make_home legacy-parent)
+  mate=$(make_home legacy-mate)
+  printf 'legacy-mate\n' > "$mate/.fm-secondmate-home"
+  printf 'schema=fm-secondmate-parent.v1\nroute=local\nparent_home=%s\n' "$parent" > "$mate/.fm-secondmate-parent"
+  channel="$parent/state/legacy-mate.status"
+  (cd "$mate" && BD_DUE_REQUIRED=false tasks-axi add old-call "Old call" --kind captain --repo demo >/dev/null \
+    && tasks-axi hold old-call --reason "pick the slow or the fast path" --kind captain >/dev/null) \
+    || fail "could not set up a legacy hold in the secondmate"
+  hold "$mate" old-call --until 2099-05-01 >/dev/null 2>&1 || fail "the secondmate's legacy deferral was refused"
+  grep -q '^needs-decision \[key=captain-hold-old-call-[0-9]*\].*: captain hold old-call: pick the slow or the fast path$' "$channel" \
+    || fail "the parent channel did not get the kept reason: $(cat "$channel" 2>/dev/null)"
+  if grep -q 'captain hold old-call: *$' "$channel"; then fail "the parent channel got an empty note"; fi
+  pass "a legacy deferral relays its kept reason to the parent"
 }
 
 test_valid_card_passes_and_renders
 test_invalid_cards_name_every_problem
 test_language_refuses_english_text
 test_hold_requires_and_stores_a_card
+test_legacy_deferral_relays_its_reason

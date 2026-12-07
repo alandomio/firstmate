@@ -946,7 +946,7 @@ verify_entry_durable() {  # <origin-or-empty> <entry>; prints "<id> <how> <origi
 
 command_hold() {
   local id=${1:-} title='' reason='' repo='' origin='' until='' show state existing_title body='' hold_kind hold_set occurrence
-  local existing_hold_kind='' existing_held='' preserve_hold_set=0 stored_reason='' previous_origin='' hold_status=0
+  local existing_hold_kind='' existing_held='' preserve_hold_set=0 stored_reason previous_origin='' hold_status=0
   local card='' card_json='' previous_card='' reason_given='' card_language='' task_missing=0
 
   [ "$#" -ge 1 ] || { usage >&2; exit 2; }
@@ -1023,8 +1023,13 @@ command_hold() {
     task_missing=1
   fi
   if [ -z "$card_json" ] && [ "$preserve_hold_set" = 1 ]; then
-    [ -n "$reason" ] || stored_reason=$(show_field_value "$show" hold_reason)
-    [ -n "$reason$stored_reason" ] || fail "task $id has neither a decision card nor a hold reason to keep; pass --card <file>"
+    if [ -z "$reason" ]; then
+      reason=$(printf 'task:\n  hold_reason: %s\n' "$(show_field "$show" hold_reason)" \
+        | fm_hold_reason_decode_stream | sed -n 's/^  hold_reason: //p')
+      reason=$(decode_shown_value "$reason") || fail "could not decode the hold reason of $id"
+      [ "$reason" != '-' ] || reason=''
+    fi
+    [ -n "$reason" ] || fail "task $id has neither a decision card nor a hold reason to keep; pass --card <file>"
   elif [ -z "$card_json" ]; then
     {
       printf 'error: task %s was not held: a captain hold needs a strict decision card; write it to a file and pass --card <file>\n\n' "$id"
@@ -1048,7 +1053,7 @@ command_hold() {
     fi
   fi
   # bin/fm-hold-reason-lib.sh owns the storage constraint and reversible encoding.
-  [ -n "$stored_reason" ] || stored_reason=$(fm_hold_reason_encode "$reason") || fail "could not encode the hold reason"
+  stored_reason=$(fm_hold_reason_encode "$reason") || fail "could not encode the hold reason"
   # Publish the timestamp before the captain-hold annotation. A concurrent
   # snapshot may see the harmless stamp by itself, but can never see a newly
   # held task without the timestamp that defines this hold lifecycle's age.
