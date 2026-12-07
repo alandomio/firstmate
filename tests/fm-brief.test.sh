@@ -1855,7 +1855,7 @@ test_needs_decision_asks_for_decision_card() {
   printf 'Italian\n' > "$home/config/decision-card-language"
   FM_HOME="$home" "$ROOT/bin/fm-brief.sh" card-lang card-gh --mode no-mistakes >/dev/null 2>&1
   brief="$home/data/card-lang/brief.md"
-  assert_grep "check it with \`$ROOT/bin/fm-decision-card.sh validate --language Italian <file>\`" "$brief" \
+  assert_grep "check it with \`$ROOT/bin/fm-decision-card.sh validate --language 'Italian' <file>\`" "$brief" \
     "a home with a card language did not pass it to the validator"
   assert_grep 'Write the question, the options and the reason in Italian.' "$brief" \
     "a home with a card language did not ask for it"

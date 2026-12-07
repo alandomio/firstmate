@@ -330,7 +330,7 @@ KS_INSTRUCTIONS=$FM_KS_INSTRUCTIONS
 decision_card_rule() {  # <link noun> <line indent> <card directory>
   local language check="$FM_ROOT/bin/fm-decision-card.sh validate"
   language=$("$SCRIPT_DIR/fm-decision-card.sh" language "$CONFIG") || exit 1
-  [ -z "$language" ] || check="$check --language $language"
+  [ -z "$language" ] || check="$check --language $(shell_quote "$language")"
   printf '%s%s\n' \
     "$2" "Write every captain decision as a strict decision card ($FM_ROOT/docs/decision-card.md): one question in one sentence, short context with why it matters and what happens if nobody decides, 2 to 4 options A-D each with a label, its text and its concrete consequence, the recommended option with a one-line reason, and the full links to the $1, ticket, or report. No free-form options: a second question gets its own card and its own key." \
     "$2" "Save the card as JSON at \`$3/<key>.json\`, check it with \`$check <file>\` (it prints every problem and the template), then append \`needs-decision [at=<epoch>] [key=<key>]: card=<file> {the card's question}\` with the absolute file path." \

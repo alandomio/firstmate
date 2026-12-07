@@ -170,6 +170,12 @@ test_hold_requires_and_stores_a_card() {
     || fail "a hold with an Italian card was refused in an Italian home"
   out=$(reason_of "$home" unire)
   case "$out" in "Unire la MR 817"*"Opzioni:"*"Raccomandazione: A"*) ;; *) fail "the reason does not follow the home's language: $out" ;; esac
+  # A card accepted before the home set its language still re-holds; only the labels follow the language.
+  hold "$home" call --until 2099-02-01 >/dev/null 2>&1 \
+    || fail "re-holding an English card after the home set Italian was refused"
+  out=$(reason_of "$home" call)
+  case "$out" in "Should the nightly job run in production?"*"Opzioni:"*"Collect only"*) ;;
+    *) fail "the re-held reason did not keep the card with the home's labels: $out" ;; esac
   rm -f "$home/config/decision-card-language"
   # A still-held task may be re-held without the card: it keeps the stored one.
   hold "$home" call --until 2099-01-01 >/dev/null 2>&1 || fail "re-holding a carded hold without --card was refused"

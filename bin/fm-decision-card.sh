@@ -19,12 +19,13 @@
 # --language names the language the captain reads (config/decision-card-language,
 # docs/configuration.md); any language other than English refuses a card whose
 # captain-facing text (question, option labels, texts and consequences, reason)
-# is clearly English. text labels its sections in Italian when the language is
+# is clearly English. text does not check the language: it renders a card that
+# was already accepted, labelling its sections in Italian when the language is
 # Italian and in English otherwise. Needs jq.
 set -euo pipefail
 
 usage() {
-  sed -n '2,23s/^# \{0,1\}//p' "$0"
+  sed -n '2,24s/^# \{0,1\}//p' "$0"
 }
 
 template() {
@@ -128,9 +129,9 @@ read_card() {  # <path|->; prints the raw text
   fi
 }
 
-check() {  # <raw>; exits 1 with the problems when invalid
+check() {  # <raw> <language to check, or empty>; exits 1 with the problems when invalid
   local errors
-  if ! errors=$(printf '%s' "$1" | jq -rs --arg lang "$LANGUAGE" "$CHECK" 2>/dev/null); then
+  if ! errors=$(printf '%s' "$1" | jq -rs --arg lang "$2" "$CHECK" 2>/dev/null); then
     errors="card: not valid JSON"
   fi
   if [ -n "$errors" ]; then
@@ -164,9 +165,9 @@ if [ "${1:-}" = --language ]; then
   shift 2
 fi
 case "$cmd" in
-  validate) raw=$(read_card "${1:-}"); check "$raw" ;;
-  compact) raw=$(read_card "${1:-}"); check "$raw"; printf '%s' "$raw" | jq -c . ;;
-  text) raw=$(read_card "${1:-}"); check "$raw"; printf '%s' "$raw" | jq -r --arg lang "$LANGUAGE" "$TEXT" ;;
+  validate) raw=$(read_card "${1:-}"); check "$raw" "$LANGUAGE" ;;
+  compact) raw=$(read_card "${1:-}"); check "$raw" "$LANGUAGE"; printf '%s' "$raw" | jq -c . ;;
+  text) raw=$(read_card "${1:-}"); check "$raw" ''; printf '%s' "$raw" | jq -r --arg lang "$LANGUAGE" "$TEXT" ;;
   language) language "${1:-}" ;;
   template) template ;;
   -h|--help) usage ;;
