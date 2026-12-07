@@ -946,7 +946,7 @@ verify_entry_durable() {  # <origin-or-empty> <entry>; prints "<id> <how> <origi
 command_hold() {
   local id=${1:-} title='' reason='' repo='' origin='' until='' show state existing_title body='' hold_kind hold_set occurrence
   local existing_hold_kind='' existing_held='' preserve_hold_set=0 stored_reason previous_origin='' hold_status=0
-  local card='' card_json='' previous_card='' reason_given='' card_language=''
+  local card='' card_json='' previous_card='' reason_given='' card_language='' task_missing=0
 
   [ "$#" -ge 1 ] || { usage >&2; exit 2; }
   shift
@@ -963,9 +963,14 @@ command_hold() {
     shift
   done
   validate_slug task-id "$id"
-  if [ -n "$card" ]; then
+  if [ -n "$reason_given" ] && [ -z "$reason" ]; then
+    fail "an explicit --reason must not be empty; omit it to show the card's text"
+  fi
+  if [ -n "$card" ] || [ -z "$reason" ]; then
     card_language=$("$SCRIPT_DIR/fm-decision-card.sh" language "${FM_CONFIG_OVERRIDE:-$FM_HOME/config}") \
       || fail "task $id was not held: config/decision-card-language is unreadable (problem above)"
+  fi
+  if [ -n "$card" ]; then
     card_json=$("$SCRIPT_DIR/fm-decision-card.sh" compact ${card_language:+--language "$card_language"} "$card") \
       || fail "task $id was not held: the decision card $card is not a valid v1 card (problems above)"
   fi
@@ -1014,6 +1019,20 @@ command_hold() {
     [ -n "$repo" ] || repo=firstmate
     validate_one_line repo "$repo"
     [ -z "$origin" ] || body=$(printf 'Origin: %s' "$origin")
+    task_missing=1
+  fi
+  if [ -z "$card_json" ]; then
+    {
+      printf 'error: task %s was not held: a captain hold needs a strict decision card; write it to a file and pass --card <file>\n\n' "$id"
+      "$SCRIPT_DIR/fm-decision-card.sh" template
+    } >&2
+    exit 1
+  fi
+  if [ -z "$reason" ]; then
+    reason=$(printf '%s' "$card_json" | "$SCRIPT_DIR/fm-decision-card.sh" text ${card_language:+--language "$card_language"} -) \
+      || fail "could not render the decision card of $id"
+  fi
+  if [ "$task_missing" = 1 ]; then
     # tasks-axi add never passes --due. Beads due.required would refuse this
     # create, and captain holds have no due semantics, so waive it for this
     # call only. --kind captain stays metadata; Beads native type is task.
@@ -1024,20 +1043,6 @@ command_hold() {
       BD_DUE_REQUIRED=false tasks_axi add "$id" "$title" --kind captain --repo "$repo" >/dev/null \
         || fail "could not create task $id"
     fi
-  fi
-  if [ -z "$card_json" ]; then
-    {
-      printf 'error: task %s was not held: a captain hold needs a strict decision card; write it to a file and pass --card <file>\n\n' "$id"
-      "$SCRIPT_DIR/fm-decision-card.sh" template
-    } >&2
-    exit 1
-  fi
-  if [ -n "$reason_given" ] && [ -z "$reason" ]; then
-    fail "an explicit --reason must not be empty; omit it to show the card's text"
-  fi
-  if [ -z "$reason" ]; then
-    reason=$(printf '%s' "$card_json" | "$SCRIPT_DIR/fm-decision-card.sh" text -) \
-      || fail "could not render the decision card of $id"
   fi
   # bin/fm-hold-reason-lib.sh owns the storage constraint and reversible encoding.
   stored_reason=$(fm_hold_reason_encode "$reason") || fail "could not encode the hold reason"

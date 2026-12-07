@@ -19,11 +19,12 @@
 # --language names the language the captain reads (config/decision-card-language,
 # docs/configuration.md); any language other than English refuses a card whose
 # captain-facing text (question, option labels, texts and consequences, reason)
-# is clearly English. Needs jq.
+# is clearly English. text labels its sections in Italian when the language is
+# Italian and in English otherwise. Needs jq.
 set -euo pipefail
 
 usage() {
-  sed -n '2,22s/^# \{0,1\}//p' "$0"
+  sed -n '2,23s/^# \{0,1\}//p' "$0"
 }
 
 template() {
@@ -54,6 +55,7 @@ def str($f; $max; $multi):
   elif (.[$f] | length) > $max then "\($f): longer than \($max) characters"
   elif ($multi | not) and (.[$f] | test("[\\n\\r]")) then "\($f): must be one line"
   else empty end;
+if length != 1 then "card: must be exactly one JSON object" else .[0] |
 if type != "object" then "card: must be a JSON object" else
   ( (keys - ["format","code","project","question","context","options","recommended","reason","links","urgent"])[]
     | "\(.): unknown field (no free-form fields in a v1 card)" ),
@@ -99,16 +101,20 @@ if type != "object" then "card: must be a JSON object" else
       .recommended as $r | if ([.options[]? | objects | .id] | index($r)) == null then "recommended: must be the id of one of the options" else empty end
     else empty end )
 end
+end
 '
 
 # shellcheck disable=SC2016 # jq program, not shell
 TEXT='
-"\(.question)",
+(if ($lang | ascii_downcase) == "italian"
+  then {options: "Opzioni:", consequence: "Conseguenza:", recommendation: "Raccomandazione:", links: "Link:"}
+  else {options: "Options:", consequence: "Consequence:", recommendation: "Recommendation:", links: "Links:"} end) as $l
+| "\(.question)",
 (if .context != "" then .context else empty end),
-"Opzioni:",
-(.options[] | "\(.id) · \(.label): \(.text) Conseguenza: \(.consequence)"),
-"Raccomandazione: \(.recommended), \(.reason)",
-(if (.links | length) > 0 then "Link: \(.links | join(" "))" else empty end)
+$l.options,
+(.options[] | "\(.id) · \(.label): \(.text) \($l.consequence) \(.consequence)"),
+"\($l.recommendation) \(.recommended), \(.reason)",
+(if (.links | length) > 0 then "\($l.links) \(.links | join(" "))" else empty end)
 '
 
 read_card() {  # <path|->; prints the raw text
@@ -124,7 +130,7 @@ read_card() {  # <path|->; prints the raw text
 
 check() {  # <raw>; exits 1 with the problems when invalid
   local errors
-  if ! errors=$(printf '%s' "$1" | jq -r --arg lang "$LANGUAGE" "$CHECK" 2>/dev/null); then
+  if ! errors=$(printf '%s' "$1" | jq -rs --arg lang "$LANGUAGE" "$CHECK" 2>/dev/null); then
     errors="card: not valid JSON"
   fi
   if [ -n "$errors" ]; then
@@ -160,7 +166,7 @@ fi
 case "$cmd" in
   validate) raw=$(read_card "${1:-}"); check "$raw" ;;
   compact) raw=$(read_card "${1:-}"); check "$raw"; printf '%s' "$raw" | jq -c . ;;
-  text) raw=$(read_card "${1:-}"); check "$raw"; printf '%s' "$raw" | jq -r "$TEXT" ;;
+  text) raw=$(read_card "${1:-}"); check "$raw"; printf '%s' "$raw" | jq -r --arg lang "$LANGUAGE" "$TEXT" ;;
   language) language "${1:-}" ;;
   template) template ;;
   -h|--help) usage ;;

@@ -44,6 +44,7 @@ There are no free-form options: a second question gets a second card.
 - Firstmate holds a captain call with `bin/fm-captain-hold.sh hold <task> --card <file>`.
   The hold refuses a call without a valid card and prints the problems and the template.
   It stores the card as one `Decision card: <json>` line in the held task's body and keeps the card's plain-text rendering (`bin/fm-decision-card.sh text`) as the hold reason, so surfaces that show only the reason still carry every field.
+  The rendering's section labels follow the home's card language (`config/decision-card-language`): Italian labels for Italian, English labels otherwise.
   A re-hold of a task that is still held may omit `--card` and keeps the stored card.
 
 ## Who reads a card
