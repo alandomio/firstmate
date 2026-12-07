@@ -1,0 +1,9 @@
+Dashboard, piano: il capitano ha creato epic epic-solo-titolo-f9 «Epic solo titolo» nella casa principale.
+Dashboard, piano: il capitano ha creato storia storia-con-data-c2 «Storia con data» nella casa principale (progetto acme-portal, sotto epic-solo-titolo-f9, data obiettivo 2026-12-30, impegno: Cliente X, call 05/12), con note.
+Dashboard, piano: il capitano ha modificato epic lancio-portale-acme-ea «Lancio portale ACME v2» nella casa principale: titolo «Lancio portale ACME v2», priorità P0, note.
+Dashboard, piano: il capitano ha chiuso epic lancio-portale-acme-ea «Lancio portale ACME v2» nella casa principale.
+Dashboard, piano: il capitano ha modificato storia pagamenti-online-50 «Pagamenti online v2» nella casa principale: titolo «Pagamenti online v2».
+Dashboard, piano: il capitano ha modificato storia storia-con-data-c2 «Storia con data» nella casa principale: elemento padre tolto.
+Dashboard, piano: il capitano ha modificato storia storia-con-data-c2 «Storia con data» nella casa principale: note.
+Dashboard, piano: il capitano ha modificato storia pagamenti-online-50 «Pagamenti online v2» nella casa principale: elemento padre tolto.
+Dashboard, piano: il capitano ha modificato storia pagamenti-online-50 «Pagamenti online v2» nella casa principale: note.

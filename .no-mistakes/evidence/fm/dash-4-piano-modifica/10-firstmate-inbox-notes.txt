@@ -1,0 +1,11 @@
+Dashboard, piano: il capitano ha creato storia pagamenti-online-e6 «Pagamenti online» nella casa principale (progetto acme-portal, sotto lancio-portale-acme-98).
+Dashboard, piano: il capitano ha creato task integrare-stripe-26 «Integrare Stripe» nella casa principale (progetto acme-portal, priorità P2, sotto pagamenti-online-e6), con note.
+Dashboard, piano: il capitano ha modificato epic lancio-portale-acme-98 «Lancio portale ACME» nella casa principale: priorità P0, data obiettivo 2027-02-15.
+Dashboard, piano: il capitano ha modificato epic lancio-portale-acme-98 «Lancio portale ACME» nella casa principale: note.
+Dashboard, piano: il capitano ha chiuso epic lancio-portale-acme-98 «Lancio portale ACME» nella casa principale.
+Dashboard, piano: il capitano ha modificato storia pagamenti-online-e6 «Pagamenti online v2» nella casa principale: titolo «Pagamenti online v2».
+Dashboard, piano: il capitano ha modificato storia pagamenti-online-e6 «Pagamenti online v2» nella casa principale: note.
+Dashboard, piano: il capitano ha creato epic secondo-epic-9f «Secondo epic» nella casa principale (progetto acme-portal).
+Dashboard, piano: il capitano ha modificato storia pagamenti-online-e6 «Pagamenti online v2» nella casa principale: elemento padre tolto.
+Dashboard, piano: il capitano ha modificato storia pagamenti-online-e6 «Pagamenti online v2» nella casa principale: note.
+Dashboard, piano: il capitano ha modificato task integrare-stripe-26 «Integrare Stripe v2» nella casa principale: titolo «Integrare Stripe v2», priorità P1.
