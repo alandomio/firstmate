@@ -507,8 +507,11 @@ func (s *Server) save(w http.ResponseWriter, r *http.Request) {
 			s.renderEdit(w, r, snap, v, http.StatusBadRequest)
 			return
 		}
-		body := joinBody(v.Text, planText{})
-		c = Change{Op: "add", Home: v.Home, Title: v.Title, Kind: v.Level, Repo: v.Repo, Priority: v.Priority, Body: &body}
+		c = Change{Op: "add", Home: v.Home, Title: v.Title, Kind: v.Level, Repo: v.Repo, Priority: v.Priority}
+		// tasks-axi refuses an empty --body-file, so an item with no text gets none.
+		if body := joinBody(v.Text, planText{}); body != "" {
+			c.Body = &body
+		}
 		c.Event = fmt.Sprintf("il capitano ha creato %s {id} «%s» nella casa %s", levelNames[v.Level], v.Title, v.Home)
 		if d := describe(v); d != "" {
 			c.Event += " (" + d + ")"

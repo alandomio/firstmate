@@ -146,6 +146,20 @@ func TestCreateStoryGoesThroughTasksAxi(t *testing.T) {
 	}
 }
 
+// tasks-axi refuses `add --body-file` naming an empty file ("--body requires a
+// value"), so an epic created with a title alone must not pass one.
+func TestCreateWithTitleOnlyPassesNoBody(t *testing.T) {
+	f := newEditFixture(t)
+	w := f.post(savePath, f.form("livello", "epic", "casa", MainHome, "titolo", "Solo titolo"))
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("code = %d: %s", w.Code, w.Body)
+	}
+	f.want(t, "CMD fm-tasks-axi.sh home="+f.main+" [add] [Solo titolo] [--mint] [--kind] [epic] [--json]\n")
+	if strings.Contains(f.calls(t), "--body-file") {
+		t.Errorf("an empty body was passed:\n%s", f.calls(t))
+	}
+}
+
 func TestCreateInSecondmateHome(t *testing.T) {
 	f := newEditFixture(t)
 	w := f.post(savePath, f.form("livello", "task", "casa", "mate", "titolo", "Lavoro", "sotto", "S-1"))
