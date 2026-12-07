@@ -54,8 +54,13 @@ type Snapshot struct {
 	Homes    []Home
 	Items    []Item
 	Runs     []Run
+	Codes    []QuestionCode // open rows of the main home's question-code register
 	Warnings []string
 }
+
+// QuestionCode is one open row of data/question-codes.tsv, which
+// bin/fm-question-code.sh owns: the captain's code for one question.
+type QuestionCode struct{ Code, Task, Key string }
 
 // MainHome is the name of the home the dashboard was started from.
 const MainHome = "principale"

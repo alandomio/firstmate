@@ -150,3 +150,39 @@ func TestLinkLabel(t *testing.T) {
 		}
 	}
 }
+
+func TestRegisterCodesNameTheCards(t *testing.T) {
+	dir := t.TempDir()
+	reg := dir + "/question-codes.tsv"
+	if err := os.WriteFile(reg, []byte("code\ttask\tkey\tproject\ttitle\tasked_at\tclosed_at\n"+
+		"Q155\told\t\t\tchiusa\t2026-12-01T10:00:00Z\t2026-12-02T10:00:00Z\n"+
+		"Q157\theld\t\tdemo\tUnire?\t2026-12-07T10:00:00Z\t\n"+
+		"Q158\tcrew\tpick\tdemo\tQuale?\t2026-12-07T10:00:00Z\t\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	codes, err := readCodes(reg)
+	if err != nil || len(codes) != 2 {
+		t.Fatalf("open codes = %v, %v", codes, err)
+	}
+	if none, err := readCodes(dir + "/missing.tsv"); none != nil || err != nil {
+		t.Errorf("a missing register = %v, %v", none, err)
+	}
+	snap := &Snapshot{Taken: testNow, Codes: codes, Items: []Item{
+		{Home: MainHome, ID: "held", State: "queued", HoldKind: "captain", Held: true, Title: "Unire?", HoldReason: "Unire?"},
+		{Home: MainHome, ID: "old", State: "queued", HoldKind: "captain", Held: true, Title: "Vecchia", HoldReason: "Vecchia"},
+	}}
+	q := buildQueue(snap, []Decision{
+		{Home: MainHome, Task: "crew", Key: "pick", Verb: "needs-decision", Note: "quale?"},
+		{Home: MainHome, Task: "crew", Key: "other", Verb: "needs-decision", Note: "altro?"},
+	}, testNow)
+	got := map[string]string{}
+	for _, c := range q.all() {
+		got[c.ID] = c.Code
+	}
+	want := map[string]string{"h:principale:held": "Q157", "h:principale:old": "", "s:principale:crew:pick": "Q158", "s:principale:crew:other": ""}
+	for id, code := range want {
+		if got[id] != code {
+			t.Errorf("%s code = %q, want %q", id, got[id], code)
+		}
+	}
+}

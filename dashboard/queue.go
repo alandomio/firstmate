@@ -156,6 +156,16 @@ func buildQueue(snap *Snapshot, decisions []Decision, now time.Time) Queue {
 		}
 		cards = append(cards, c)
 	}
+	// The register's code wins: it is the one the captain also sees in chat.
+	codes := map[string]string{}
+	for _, qc := range snap.Codes {
+		codes[qc.Task+"\x00"+qc.Key] = qc.Code
+	}
+	for i := range cards {
+		if code := codes[cards[i].Task+"\x00"+cards[i].Key]; code != "" {
+			cards[i].Code = code
+		}
+	}
 	sort.SliceStable(cards, func(i, j int) bool {
 		if !cards[i].Opened.Equal(cards[j].Opened) {
 			return cards[i].Opened.After(cards[j].Opened)

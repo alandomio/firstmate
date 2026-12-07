@@ -75,7 +75,8 @@ Holds recorded before the card existed stay readable as free text, and a re-hold
    When the choice blocks a registered promise with a deadline, also run `bin/fm-promise.sh block <promise> --decision <card title> --task <task>`, and `unblock` it when the answer lands.
 4. Run `complete` with the full captain-held inventory for that review pass.
 5. Relay the choices to the captain as decision cards from Bearings' Captain's Call section under `AGENTS.md` section 9; do not use the word hold in captain chat.
-6. Close each call only through `answer` (or a channel that feeds `answers`), close a board-requested moot call through evidence-backed `reconcile close`, record a still-active reconciliation through `reconcile note`, use `--until` when the captain defers it, or confirm a channel already closed it.
+   Name each question by the code `bin/fm-question-code.sh assign` prints for its task and decision key, so chat and the dashboard show the same code.
+6. Close each call, and its code with `bin/fm-question-code.sh close <code>`, only through `answer` (or a channel that feeds `answers`), close a board-requested moot call through evidence-backed `reconcile close`, record a still-active reconciliation through `reconcile note`, use `--until` when the captain defers it, or confirm a channel already closed it.
 7. Confirm Bearings reflects the outcome: answered or reconciled-moot calls leave Captain's Call, released work resumes, active reconciliations remain held, and deferred calls sit in Charted Next with their date.
 
 `bin/fm-captain-hold.sh --help` owns command syntax, close modes, legacy-identity compatibility, completion attestation, retry behavior, and close ordering.

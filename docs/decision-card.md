@@ -18,7 +18,7 @@ A card is one JSON object with exactly these fields; any other field is refused.
 | Field | Type | Rule |
 | --- | --- | --- |
 | `format` | string | Always `fm-decision-card/v1`. |
-| `code` | string | Optional. Firstmate assigns it (`Q12`); a worker leaves it out. |
+| `code` | string | Optional. Firstmate assigns it (`Q12`) from the question-code register, [`bin/fm-question-code.sh`](../bin/fm-question-code.sh); a worker leaves it out. |
 | `project` | string | The project the decision is about. One line, at most 80 characters. |
 | `question` | string | What the captain decides, in one sentence. One line, at most 300 characters. |
 | `context` | string | Why it needs deciding now and what happens if nobody decides. Plain text, line breaks and URLs allowed, at most 1200 characters. |
@@ -49,6 +49,7 @@ There are no free-form options: a second question gets a second card.
 
 ## Who reads a card
 
+- The dashboard's Serve te page shows the question's code from the register (`data/question-codes.tsv`, owned by `bin/fm-question-code.sh`) above the question and in the row of codes, and shows no code where none was assigned.
 - The dashboard's Serve te page renders a card from its fields: the question and context as text, one row per option with its label, text and consequence, the recommended option marked with its reason, and the links.
   A tap on an option sends the option id and label (`opzione B · Collect only`) through the same guarded answer path as any other answer.
 - Decisions recorded before the card existed have no card; re-holding or deferring one still works without a card and keeps its reason.
