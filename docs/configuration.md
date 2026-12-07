@@ -821,7 +821,7 @@ It is inherited into secondmate homes (`FM_INHERITABLE_CONFIG` in [`bin/fm-confi
 ## Decision card language (config/decision-card-language)
 
 The optional local, gitignored `config/decision-card-language` holds one non-blank line naming the language (e.g. `Italian`) the captain reads decision cards in ([`decision-card.md`](decision-card.md)).
-When it names a language other than English, `bin/fm-decision-card.sh --language` refuses a card whose question, options and reason are clearly English, `bin/fm-captain-hold.sh hold` applies that check to every card it holds, and `bin/fm-brief.sh` asks workers for the language and passes it to the validator command they run.
+When it names a language other than English, `bin/fm-decision-card.sh validate --language` (and `compact`) refuses a card whose question, options and reason are clearly English, `bin/fm-captain-hold.sh hold` applies that check to every card passed with `--card` (a re-hold that keeps the stored card does not re-check it), and `bin/fm-brief.sh` asks workers for the language and passes it to the validator command they run.
 The check counts common English and Italian function words, so it catches a card written in English rather than proving the language; technical words and names in English do not trip it.
 The same setting picks the labels of a card's plain-text rendering (`bin/fm-decision-card.sh text --language`), which `bin/fm-captain-hold.sh hold` uses as the default hold reason: Italian labels for Italian, English labels for any other language or none.
 Absent checks no language.
