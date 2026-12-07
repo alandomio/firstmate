@@ -1,47 +1,45 @@
 {{define "content"}}
 {{$v := .Data}}
-<h1>Serve te · {{$v.Total}}</h1>
-{{template "remote" .}}
+<h1>Serve te <span class="mut">· {{$v.Total}} {{if eq $v.Total 1}}scheda{{else}}schede{{end}}{{with $v.Urgent}}, {{.}} {{if eq . 1}}urgente{{else}}urgenti{{end}}{{end}}</span></h1>
+{{with $v.Codes}}<div class="row codici">{{range .}}<a class="tag{{if .Urgent}} urg{{end}}" href="#{{.ID}}">{{.Code}}</a>{{end}}</div>{{end}}
 {{template "filters" .}}
 {{if $v.Pending}}<div class="note">Le decisioni aperte nei registri dei lavori sono in lettura (la prima volta può volerci qualche minuto): per ora si vedono solo i task in attesa del backlog.</div>{{end}}
-{{range $id, $s := $v.Sending}}{{if $s.Running}}<div class="note">Invio in corso per <b>{{$s.Card.Code}}</b>: {{$s.Text}}</div>{{else if $s.Err}}<div class="risk">⚠ <b>{{$s.Card.Code}}</b>: {{if $s.Delivered}}{{$s.Err}}{{else}}risposta non inviata ({{$s.Text}}). {{$s.Err}}{{end}}</div>{{end}}{{end}}
-{{if $v.Done}}<details class="note" id="inviate"><summary>Risposte inviate da qui · {{len $v.Done}}</summary>{{range $v.Done}}<div><b>{{.Card.Code}}</b> <span class="mut">{{clock .At}}</span> {{.Text}}</div>{{end}}</details>{{end}}
+{{range $id, $s := $v.Sending}}{{if $s.Running}}<div class="note">Invio in corso per <b>{{$s.Card.Name}}</b>: {{$s.Text}}</div>{{else if $s.Err}}<div class="risk">⚠ <b>{{$s.Card.Name}}</b>: {{if $s.Delivered}}{{$s.Err}}{{else}}risposta non inviata ({{$s.Text}}). {{$s.Err}}{{end}}</div>{{end}}{{end}}
 {{if not (or $v.Total $v.Pending)}}<p class="mut">Nessuna decisione in attesa.</p>{{end}}
 {{range $v.Groups}}{{if .Cards}}
-{{if .Folded}}<details class="gruppo" id="{{.ID}}"><summary><h2>{{.Title}} · {{len .Cards}}</h2></summary>{{else}}<h2>{{.Title}} · {{len .Cards}}</h2>{{end}}
+{{if .Folded}}<details class="gruppo" id="{{.ID}}"><summary><h2>{{.Title}} · {{len .Cards}}</h2></summary>{{else}}<h2>{{.Title}}</h2>{{end}}
 {{range .Cards}}{{template "card" (card . $v)}}{{end}}
 {{if .Folded}}</details>{{end}}
 {{end}}{{end}}
+{{if $v.Done}}<h2>Risposte recenti</h2>
+<div class="box recenti">{{range $v.Done}}<div class="tk">{{with .Card.Code}}<span class="cod">{{.}}</span>{{end}}{{with .Card.Project}}<span class="tag">{{.}}</span>{{end}}<b>{{.Text}}</b><span class="mut">{{if not .Card.Code}}{{.Card.Name}} · {{end}}dalla dashboard · {{minute .At}} · arrivata al lavoratore</span></div>{{end}}</div>{{end}}
+{{with .Remote}}<p class="mut remoti">Non raggiungibili da qui: {{range $i, $h := .}}{{if $i}}, {{end}}{{$h.Name}}{{end}}. Le loro decisioni non sono in questa pagina.</p>{{end}}
 {{end}}
 
 {{define "card"}}
 {{$c := .Card}}
-<details class="box dec" id="{{$c.ID}}">
-<summary>
-<div class="row"><span class="tag">{{$c.Code}}</span>{{with $c.Project}}<span class="tag">{{.}}</span>{{end}}<span class="tag {{if eq $c.Verb "blocked"}}ko{{else}}att{{end}}">{{if eq $c.Verb "blocked"}}blocco{{else}}decisione{{end}}</span>{{if and $c.Decision $c.Decision.Urgent}}<span class="tag ko">urgente</span>{{end}}{{if ne $c.Home "principale"}}<span class="tag">{{$c.Home}}</span>{{end}}<span class="sp"></span><span class="mut">{{if $c.Opened.IsZero}}data ignota{{else}}aperta da {{since $c.Opened}}{{end}}{{with $c.Until}} · rimandata al {{.}}{{end}}</span></div>
-<b>{{$c.Title}}</b>
-</summary>
-{{with $c.ShownQuestion}}<h4>Domanda</h4>
-<div class="prosa">{{prose .}}</div>{{end}}
-{{with $c.ShownContext}}<h4>Contesto</h4><div class="prosa">{{prose .}}</div>{{end}}
-{{with $c.URLs}}<h4>Collegamenti</h4>{{range .}}<div><a href="{{.}}" target="_blank" rel="noopener">{{.}}</a></div>{{end}}{{end}}
-{{if $c.Hold}}<p class="mut"><a href="{{href $c.Home $c.Task}}">Apri il task {{$c.Task}}</a>{{if $c.Release}} · la risposta toglie l'attesa, il task resta aperto{{else}} · la risposta chiude la domanda{{end}}</p>{{else}}<p class="mut">Lavoratore: {{$c.Task}}</p>{{end}}
-{{if $c.Gone}}{{with $c.Recommendation}}<div class="consiglio prosa">{{prose .}}</div>{{end}}
+<article class="box dec{{if $c.Urgent}} u{{end}}" id="{{$c.ID}}">
+<div class="row meta">{{with $c.Code}}<span class="cod">{{.}}</span>{{end}}{{if $c.Urgent}}<span class="tag urg">URGENTE</span>{{end}}<span class="tag">{{category $c}}</span>{{with $c.Project}}<span class="tag">{{.}}</span>{{end}}<a href="{{href $c.Home $c.Task}}">{{with $c.Ticket}}{{.}}{{else}}dettagli{{end}}</a><span class="mut">{{if $c.Opened.IsZero}}data ignota{{else}}aperta da {{since $c.Opened}}{{end}}{{with $c.Until}} · rimandata al {{.}}{{end}}{{if ne $c.Home "principale"}} · {{$c.Home}}{{end}}</span></div>
+<h3>{{$c.Title}}</h3>
+{{with $c.ShownQuestion}}<div class="prosa">{{prose .}}</div>{{end}}
+{{with $c.ShownContext}}<div class="prosa">{{prose .}}</div>{{end}}
+{{if $c.Gone}}{{template "advice" $c}}
 <div class="risk">Il lavoratore di questa domanda non c'è più: la risposta va data in chat.</div>
 {{else if .Running}}<p class="mut">Invio in corso…</p>
 {{else}}
 <form method="post" action="/serve-te/rispondi">
 <input type="hidden" name="csrf" value="{{.Token}}"><input type="hidden" name="id" value="{{$c.ID}}"><input type="hidden" name="versione" value="{{$c.Version}}">
-{{if $c.Options}}<h4>Opzioni</h4>
-<div class="opz">{{range $c.Options}}<div class="op{{if .Recommended}} rec{{end}}"><div class="optxt"><b class="lab">{{.Label}}{{with .Title}} · {{.}}{{end}}</b>{{if .Recommended}}<span class="tag wip">consigliata</span>{{end}}{{with .Detail}}<span class="det">{{.}}</span>{{end}}{{with .Consequence}}<span class="cons">→ {{.}}</span>{{end}}</div><button{{if .Recommended}} class="pri"{{end}} name="azione" value="opzione-{{.Label}}">Scegli {{.Label}}</button></div>{{end}}</div>
+{{if $c.Options}}<div class="opz">{{range $c.Options}}<div class="op{{if .Recommended}} rec{{end}}"><div class="optxt"><div><b class="lab">{{.Label}}{{with .Title}} · {{.}}{{end}}</b>{{if .Recommended}} <span class="tag wip">consigliata</span>{{end}}</div>{{with .Detail}}<span class="det">{{.}}</span>{{end}}{{with .Consequence}}<span class="cons">→ {{.}}</span>{{end}}</div><button{{if .Recommended}} class="pri"{{end}} name="azione" value="opzione-{{.Label}}">Scegli {{.Label}}</button></div>{{end}}</div>
 {{end}}
-{{with $c.Recommendation}}<div class="consiglio prosa">{{prose .}}</div>{{end}}
-{{if $c.Options}}<details class="altra"><summary class="mut">Altra risposta</summary>{{end}}
-<textarea name="testo" rows="2" maxlength="4000" aria-label="Risposta per {{$c.Code}}" placeholder="Risposta libera, come in chat"></textarea>
-<div class="row"><button{{if not $c.Options}} class="pri"{{end}} name="azione" value="testo">Invia risposta</button></div>
+{{template "advice" $c}}
+{{with $c.URLs}}<div class="row link">{{range .}}<a href="{{.}}" target="_blank" rel="noopener">{{linkLabel .}} ↗</a>{{end}}</div>{{end}}
+{{if $c.Options}}<details class="altra"><summary class="mut">Altra risposta o domanda</summary>{{end}}
+<textarea name="testo" rows="2" maxlength="4000" aria-label="Risposta per {{$c.Name}}" placeholder="Testo libero, come in chat"></textarea>
+<div class="row"><button{{if not $c.Options}} class="pri"{{end}} name="azione" value="testo">Invia{{with $c.Code}} {{.}}{{else}} risposta{{end}}</button></div>
 {{if $c.Options}}</details>{{end}}
-<div class="row chiudi"><span class="sp"></span><button name="azione" value="chiudi">{{if $c.Release}}Non più rilevante (il task resta){{else}}Chiudi senza risposta / non più rilevante{{end}}</button></div>
 </form>
 {{end}}
-</details>
+</article>
 {{end}}
+
+{{define "advice"}}{{with .Advice}}{{if or .Label .Text}}<p class="consiglio"><b>Consiglio{{with .Label}} {{.}}{{end}}{{if .Text}}:{{else}}.{{end}}</b>{{with .Text}} {{.}}{{end}}</p>{{end}}{{end}}{{end}}

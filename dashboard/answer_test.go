@@ -149,11 +149,11 @@ func TestAnswerToHoldGoesThroughCaptainHold(t *testing.T) {
 	if strings.Contains(f.calls(t), "[--release]") {
 		t.Error("answering a question row must close it")
 	}
-	// Dismissing the question held on a work item keeps the item, in its home.
-	f.post(f.form(t, "h:mate:work", "chiudi", ""))
+	// Answering the question held on a work item keeps the item, in its home.
+	f.post(f.form(t, "h:mate:work", "testo", "non più rilevante"))
 	f.wantCalls(t, "CMD fm-captain-hold.sh home="+f.mt+" [answer] [work] [--decision-file]", "[--release]",
-		"DECISION Risposta del capitano (dalla dashboard): "+dismissal)
-	if body := f.page(t); strings.Contains(body, `id="h:principale:question"`) || !strings.Contains(body, "Risposte inviate da qui · 2") {
+		"DECISION Risposta del capitano (dalla dashboard): non più rilevante")
+	if body := f.page(t); strings.Contains(body, `id="h:principale:question"`) || strings.Count(body, "arrivata al lavoratore") != 2 {
 		t.Error("a delivered answer must leave the queue and be listed")
 	}
 }
@@ -173,14 +173,24 @@ func (f answerFixture) page(t *testing.T) string {
 func TestServeTePage(t *testing.T) {
 	f := newAnswerFixture(t)
 	body := f.page(t)
-	for _, want := range []string{"Serve te · 4", "riavviare", "Scegli 1", "Raccomandazione: 1.", f.server.token,
-		`action="/serve-te/rispondi"`, "Chiudi senza risposta", "Il lavoratore di questa domanda non c'è più",
+	for _, want := range []string{"4 schede", "riavviare", "Scegli 1", "<b>Consiglio 1.</b>", f.server.token,
+		`action="/serve-te/rispondi"`, "Il lavoratore di questa domanda non c'è più",
+		// Held calls are the captain's decisions; what workers relay is apart.
+		"<h2>Decisioni</h2>", "<h2>Blocchi e richieste dei lavori · 2</h2>",
+		// The tab carries the count of open cards.
+		`Serve te <span class="tag">4</span>`,
 		// The recommended option is marked and its button is the primary one;
 		// free text stays available, folded, beside the options.
-		`<div class="op rec"><div class="optxt"><b class="lab">1 · riavviare</b><span class="tag wip">consigliata</span></div><button class="pri" name="azione" value="opzione-1">Scegli 1</button>`,
-		`<details class="altra"><summary class="mut">Altra risposta</summary>`} {
+		`<div class="op rec"><div class="optxt"><div><b class="lab">1 · riavviare</b> <span class="tag wip">consigliata</span></div></div><button class="pri" name="azione" value="opzione-1">Scegli 1</button>`,
+		`<details class="altra"><summary class="mut">Altra risposta o domanda</summary>`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("missing %q", want)
+		}
+	}
+	// No card offers to close it without an answer, and none shows a task id.
+	for _, unwanted := range []string{`value="chiudi"`, "Lavoratore:", "Raccomandazione", ">crew<", ">question<"} {
+		if strings.Contains(body, unwanted) {
+			t.Errorf("unexpected %q", unwanted)
 		}
 	}
 	// The options are not repeated in the question text: once per card.

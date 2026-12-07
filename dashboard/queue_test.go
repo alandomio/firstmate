@@ -86,3 +86,67 @@ func TestDecisionsFromStatusLogs(t *testing.T) {
 		}
 	}
 }
+
+func TestTidyDropsInternalWords(t *testing.T) {
+	in := "Cosa: collegare il telefono.\nReport: /home/alan/firstmate/data/mag/report.md\n\nCaptain hold origin: mag-areti\nOrigin: mag-areti\nLavoratore: crew\nVedi /home/alan/x/note.md, poi decidi."
+	want := "Cosa: collegare il telefono.\n\nVedi note.md, poi decidi."
+	if got := tidy(in); got != want {
+		t.Errorf("tidy = %q, want %q", got, want)
+	}
+}
+
+func TestAdviseReadsAsConsiglio(t *testing.T) {
+	for _, tc := range []struct {
+		rec, label, text string
+	}{
+		{"Raccomandazione: 1, perché è solo configurazione.", "1", "perché è solo configurazione."},
+		{"Raccomandazione: A.", "A", ""},
+		{"Raccomando la (B) dopo il rilascio", "B", "dopo il rilascio"},
+		{"Consiglio A: è la scelta già fatta.", "A", "è la scelta già fatta."},
+	} {
+		c := Ask{Recommendation: tc.rec, Options: []Option{{Label: "A"}, {Label: "B"}, {Label: "1"}}}
+		for i := range c.Options {
+			c.Options[i].Recommended = c.Options[i].Label == tc.label
+		}
+		if got := advise(c); got != (Advice{tc.label, tc.text}) {
+			t.Errorf("advise(%q) = %+v", tc.rec, got)
+		}
+	}
+	card := Ask{Decision: &DecisionCard{Recommended: "B", Reason: "costa meno"}}
+	if got := advise(card); got != (Advice{"B", "costa meno"}) {
+		t.Errorf("card advice = %+v", got)
+	}
+}
+
+func TestGroupsFollowTheMockup(t *testing.T) {
+	urgent := Ask{ID: "u", Verb: "needs-decision", Decision: &DecisionCard{Urgent: true}}
+	hold := Ask{ID: "h", Verb: "hold"}
+	block := Ask{ID: "b", Verb: "blocked"}
+	later := Ask{ID: "l", Verb: "hold", Until: "2027-01-01"}
+	g := groups(Queue{Recent: []Ask{block, urgent}, Old: []Ask{hold}, Deferred: []Ask{later}})
+	got := map[string][]string{}
+	for _, x := range g {
+		for _, c := range x.Cards {
+			got[x.ID] = append(got[x.ID], c.ID)
+		}
+	}
+	want := map[string][]string{"urgenti": {"u"}, "decisioni": {"h"}, "lavori": {"b"}, "rimandate": {"l"}}
+	for k, v := range want {
+		if !slices.Equal(got[k], v) {
+			t.Errorf("%s = %v, want %v", k, got[k], v)
+		}
+	}
+}
+
+func TestLinkLabel(t *testing.T) {
+	for u, want := range map[string]string{
+		"https://github.com/o/r/pull/87":                  "PR #87",
+		"https://gitlab.example/g/p/-/merge_requests/412": "MR !412",
+		"https://alandomio.atlassian.net/browse/GOP-970":  "GOP-970",
+		"https://docs.example/notes/disegno":              "docs.example · disegno",
+	} {
+		if got := linkLabel(u); got != want {
+			t.Errorf("linkLabel(%s) = %q, want %q", u, got, want)
+		}
+	}
+}

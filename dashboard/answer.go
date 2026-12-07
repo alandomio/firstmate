@@ -30,7 +30,6 @@ const (
 	answerLimit   = 4000
 	answerTimeout = 5 * time.Minute // fm-send folds the whole status log twice
 	fromDashboard = "Risposta del capitano (dalla dashboard): "
-	dismissal     = "chiusa senza risposta: non più rilevante."
 )
 
 // Answer sends text as the captain's answer to card, then tells the main home's
@@ -143,9 +142,6 @@ func (s *Server) sameOrigin(r *http.Request) bool {
 // answerText reads the chosen action of the posted form.
 func answerText(r *http.Request, c Ask) (string, error) {
 	switch action := r.PostFormValue("azione"); {
-	case action == "chiudi":
-		// A work item survives a dismissal: only its question is dropped.
-		return dismissal, nil
 	case action == "testo":
 		text := strings.TrimSpace(strings.ReplaceAll(r.PostFormValue("testo"), "\r\n", "\n"))
 		if text == "" {

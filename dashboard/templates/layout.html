@@ -14,18 +14,17 @@
 <header class="top">
 <b>⚓ firstmate</b>
 <nav class="main">
-<a href="/serve-te"{{if eq .Nav "serve-te"}} aria-current="page"{{end}}>Serve te</a>
+<a href="/serve-te"{{if eq .Nav "serve-te"}} aria-current="page"{{end}}>Serve te{{with .Waiting}} <span class="tag{{if $.Urgent}} urg{{end}}">{{.}}</span>{{end}}</a>
 <a href="/board"{{if eq .Nav "board"}} aria-current="page"{{end}}>Board</a>
 <a href="/piano"{{if eq .Nav "piano"}} aria-current="page"{{end}}>Piano</a>
 </nav>
 <span class="sp"></span>
-<span class="mut desk">solo rete Tailscale</span>
+<span class="mut desk">aggiornato {{minute .Taken}} · solo rete Tailscale</span>
 <button type="button" id="tema" aria-label="Tema chiaro o scuro">◐</button>
 </header>
 <main id="main"{{if not .Static}} hx-get="{{.Self}}" hx-trigger="every 30s" hx-select="#main" hx-swap="outerHTML"{{end}}>
 {{range .Warnings}}<div class="risk">⚠ {{.}}</div>{{end}}
 {{block "content" .}}{{end}}
-<p class="stamp mut">Dati letti il {{clock .Taken}}</p>
 </main>
 </body>
 </html>
