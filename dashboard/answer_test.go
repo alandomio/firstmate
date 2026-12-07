@@ -18,7 +18,7 @@ func guardedStubs(t *testing.T) (root, log string) {
 	t.Helper()
 	root = t.TempDir()
 	log = filepath.Join(root, "calls")
-	for _, name := range []string{"fm-send.sh", "fm-captain-hold.sh", "fm-inbox.sh"} {
+	for _, name := range []string{"fm-send.sh", "fm-captain-hold.sh", "fm-inbox.sh", "fm-question-code.sh"} {
 		write(t, root, "bin/"+name, `#!/bin/sh
 {
   printf 'CMD %s home=%s' "${0##*/}" "$FM_HOME"
@@ -155,6 +155,27 @@ func TestAnswerToHoldGoesThroughCaptainHold(t *testing.T) {
 		"DECISION Risposta del capitano (dalla dashboard): non più rilevante")
 	if body := f.page(t); strings.Contains(body, `id="h:principale:question"`) || strings.Count(body, "arrivata al lavoratore") != 2 {
 		t.Error("a delivered answer must leave the queue and be listed")
+	}
+}
+
+func TestDashboardAnswerClosesTheRegisterCode(t *testing.T) {
+	f := newAnswerFixture(t)
+	f.server.loader.(answeringLoader).snap.Codes = []QuestionCode{{Code: "Q160", Task: "question"}}
+	if code := f.post(f.form(t, "h:principale:question", "opzione-1", "")); code != http.StatusSeeOther {
+		t.Fatalf("code = %d", code)
+	}
+	f.wantCalls(t, "CMD fm-question-code.sh home="+f.main+" [close] [Q160]", "Q160 (question)")
+	// A refused close leaves the answer delivered and says so.
+	f.server.loader.(answeringLoader).snap.Codes = []QuestionCode{{Code: "Q161", Task: "crew", Key: "k1"}}
+	write(t, f.root, "fail-fm-question-code.sh", "")
+	f.post(f.form(t, "s:principale:crew:k1", "testo", "la prima"))
+	f.wantCalls(t, "CMD fm-question-code.sh home="+f.main+" [close] [Q161]", "CMD fm-inbox.sh", "Q161 (crew [key=k1])")
+	if body := f.page(t); !strings.Contains(body, "Q161 non è stato chiuso") || strings.Count(body, "arrivata al lavoratore") != 2 {
+		t.Error("a refused close must keep the answer delivered and be reported")
+	}
+	// A card without a code closes nothing.
+	if n := strings.Count(f.calls(t), "CMD fm-question-code.sh"); n != 2 {
+		t.Errorf("closes = %d", n)
 	}
 }
 

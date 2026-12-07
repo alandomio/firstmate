@@ -123,14 +123,17 @@ func TestGroupsFollowTheMockup(t *testing.T) {
 	hold := Ask{ID: "h", Verb: "hold"}
 	block := Ask{ID: "b", Verb: "blocked"}
 	later := Ask{ID: "l", Verb: "hold", Until: "2027-01-01"}
-	g := groups(Queue{Recent: []Ask{block, urgent}, Old: []Ask{hold}, Deferred: []Ask{later}})
+	// A worker's question firstmate gave a code is the captain's decision.
+	coded := Ask{ID: "c", Verb: "needs-decision", Code: "Q158"}
+	request := Ask{ID: "r", Verb: "needs-decision"}
+	g := groups(Queue{Recent: []Ask{block, urgent, coded, request}, Old: []Ask{hold}, Deferred: []Ask{later}})
 	got := map[string][]string{}
 	for _, x := range g {
 		for _, c := range x.Cards {
 			got[x.ID] = append(got[x.ID], c.ID)
 		}
 	}
-	want := map[string][]string{"urgenti": {"u"}, "decisioni": {"h"}, "lavori": {"b"}, "rimandate": {"l"}}
+	want := map[string][]string{"urgenti": {"u"}, "decisioni": {"c", "h"}, "lavori": {"b", "r"}, "rimandate": {"l"}}
 	for k, v := range want {
 		if !slices.Equal(got[k], v) {
 			t.Errorf("%s = %v, want %v", k, got[k], v)
@@ -144,6 +147,7 @@ func TestLinkLabel(t *testing.T) {
 		"https://gitlab.example/g/p/-/merge_requests/412": "MR !412",
 		"https://alandomio.atlassian.net/browse/GOP-970":  "GOP-970",
 		"https://docs.example/notes/disegno":              "docs.example · disegno",
+		"https://docs.example/ISO-8601":                   "docs.example · ISO-8601",
 	} {
 		if got := linkLabel(u); got != want {
 			t.Errorf("linkLabel(%s) = %q, want %q", u, got, want)
@@ -174,15 +178,30 @@ func TestRegisterCodesNameTheCards(t *testing.T) {
 	q := buildQueue(snap, []Decision{
 		{Home: MainHome, Task: "crew", Key: "pick", Verb: "needs-decision", Note: "quale?"},
 		{Home: MainHome, Task: "crew", Key: "other", Verb: "needs-decision", Note: "altro?"},
+		{Home: MainHome, Task: "crew", Key: "Q12", Verb: "needs-decision", Note: "chiave a forma di codice?"},
 	}, testNow)
 	got := map[string]string{}
 	for _, c := range q.all() {
 		got[c.ID] = c.Code
 	}
-	want := map[string]string{"h:principale:held": "Q157", "h:principale:old": "", "s:principale:crew:pick": "Q158", "s:principale:crew:other": ""}
+	want := map[string]string{"h:principale:held": "Q157", "h:principale:old": "", "s:principale:crew:pick": "Q158",
+		"s:principale:crew:other": "", "s:principale:crew:Q12": ""}
 	for id, code := range want {
 		if got[id] != code {
 			t.Errorf("%s code = %q, want %q", id, got[id], code)
+		}
+	}
+}
+
+func TestTicketSkipsStandardNames(t *testing.T) {
+	for text, want := range map[string]string{
+		"Salvare in UTF-8 con SHA-256 come da GOP-970": "GOP-970",
+		"Date ISO-8601, HTTP-2 e AES-128":              "",
+		"Vedi SW-104":                                  "SW-104",
+		"Il piano B-12 non è un ticket":                "",
+	} {
+		if got := ticket(text); got != want {
+			t.Errorf("ticket(%q) = %q, want %q", text, got, want)
 		}
 	}
 }

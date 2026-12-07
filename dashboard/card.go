@@ -124,9 +124,6 @@ func statusCard(note string, homes []Home) (*DecisionCard, []byte) {
 func applyCard(a *Ask, c *DecisionCard) {
 	a.Decision = c
 	a.Title = c.Question
-	if a.Code == "" {
-		a.Code = c.Code // the register's code, set before, wins
-	}
 	if a.Project == "" {
 		a.Project = c.Project
 	}

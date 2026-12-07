@@ -254,7 +254,7 @@ func groups(q Queue) []queueGroup {
 
 func (s *Server) serveTe(w http.ResponseWriter, r *http.Request) {
 	snap := s.snapshot()
-	p := s.newPage(snap, r, "serve-te", "Serve te")
+	p := basePage(snap, r, "serve-te", "Serve te")
 	decisions, warnings, ready := s.foldedDecisions(snap.Homes)
 	p.Warnings = slices.Concat(p.Warnings, warnings)
 	q := buildQueue(snap, decisions, s.now())
@@ -266,6 +266,7 @@ func (s *Server) serveTe(w http.ResponseWriter, r *http.Request) {
 	}
 	p.Projects = slices.Sorted(maps.Keys(seen))
 	q, done, sending := s.outcomes(q, snap.Taken)
+	p.count(q)
 	if p.Project != "" {
 		other := func(c Ask) bool { return c.Project != p.Project }
 		q.Recent, q.Old, q.Deferred = slices.DeleteFunc(q.Recent, other), slices.DeleteFunc(q.Old, other), slices.DeleteFunc(q.Deferred, other)
@@ -299,16 +300,25 @@ type page struct {
 }
 
 func (s *Server) newPage(snap *Snapshot, r *http.Request, nav, title string) page {
+	p := basePage(snap, r, nav, title)
+	q, _, _ := s.outcomes(s.queue(snap), snap.Taken)
+	p.count(q)
+	return p
+}
+
+// count fills the Serve te tab from the open queue.
+func (p *page) count(q Queue) {
+	p.Waiting = q.Total()
+	p.Urgent = slices.ContainsFunc(q.all(), Ask.Urgent)
+}
+
+func basePage(snap *Snapshot, r *http.Request, nav, title string) page {
 	p := page{Title: title, Nav: nav, Self: r.URL.RequestURI(), Taken: snap.Taken, Warnings: snap.Warnings, Project: r.URL.Query().Get("progetto")}
 	for _, h := range snap.Homes {
 		if h.Remote != "" {
 			p.Remote = append(p.Remote, h)
 		}
 	}
-	q := s.queue(snap)
-	q, _, _ = s.outcomes(q, snap.Taken)
-	p.Waiting = q.Total()
-	p.Urgent = slices.ContainsFunc(q.all(), Ask.Urgent)
 	return p
 }
 
@@ -572,7 +582,7 @@ func linkLabel(u string) string {
 	if changeNumber.MatchString(u) {
 		return mrLabel(u)
 	}
-	if k := ticketKey.FindString(u); k != "" {
+	if k := ticket(u); k != "" {
 		return k
 	}
 	p, err := url.Parse(u)

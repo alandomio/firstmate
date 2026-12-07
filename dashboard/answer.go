@@ -32,9 +32,10 @@ const (
 	fromDashboard = "Risposta del capitano (dalla dashboard): "
 )
 
-// Answer sends text as the captain's answer to card, then tells the main home's
-// firstmate through its note inbox. delivered stays true when only that last
-// step failed, so the answer is never sent twice.
+// Answer sends text as the captain's answer to card, closes the card's code in
+// the main home's question-code register, then tells that home's firstmate
+// through its note inbox. delivered stays true when only those last steps
+// failed, so the answer is never sent twice.
 func (s *Source) Answer(ctx context.Context, snap *Snapshot, card Ask, text string) (delivered bool, err error) {
 	var home *Home
 	for i := range snap.Homes {
@@ -72,12 +73,24 @@ func (s *Source) Answer(ctx context.Context, snap *Snapshot, card Ask, text stri
 	if card.Key != "" {
 		what += " [key=" + card.Key + "]"
 	}
+	if card.Code != "" {
+		what = card.Code + " (" + what + ")"
+	}
+	main := snap.Homes[0].Path
+	var missed []string
+	if card.Code != "" {
+		if err := guarded(ctx, main, "", bin("fm-question-code.sh"), "close", card.Code); err != nil {
+			missed = append(missed, fmt.Sprintf("il codice %s non è stato chiuso: %v", card.Code, err))
+		}
+	}
 	sum := sha256.Sum256([]byte(card.ID + "\x00" + card.Version() + "\x00" + message))
 	note := fmt.Sprintf("Dashboard, coda Serve te: %s registrata per %s (casa %s).\n%s\n",
 		map[bool]string{true: "decisione", false: "risposta"}[card.Hold()], what, card.Home, message)
-	main := snap.Homes[0].Path
 	if err := guarded(ctx, main, note, bin("fm-inbox.sh"), "note", "--request-id", "dashboard-"+hex.EncodeToString(sum[:16]), "-"); err != nil {
-		return true, fmt.Errorf("risposta registrata, ma firstmate non è stato avvisato: %w", err)
+		missed = append(missed, fmt.Sprintf("firstmate non è stato avvisato: %v", err))
+	}
+	if len(missed) > 0 {
+		return true, errors.New("risposta registrata, ma " + strings.Join(missed, "; "))
 	}
 	return true, nil
 }
