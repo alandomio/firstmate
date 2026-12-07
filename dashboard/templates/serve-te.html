@@ -22,19 +22,25 @@
 <b>{{$c.Title}}</b>
 </summary>
 <h4>Domanda</h4>
-<div class="text">{{$c.Question}}</div>
-{{with $c.Context}}<h4>Contesto</h4><div class="text">{{.}}</div>{{end}}
+<div class="prosa">{{prose $c.ShownQuestion}}</div>
+{{with $c.ShownContext}}<h4>Contesto</h4><div class="prosa">{{prose .}}</div>{{end}}
 {{with $c.URLs}}<h4>Collegamenti</h4>{{range .}}<div><a href="{{.}}" target="_blank" rel="noopener">{{.}}</a></div>{{end}}{{end}}
 {{if $c.Hold}}<p class="mut"><a href="{{href $c.Home $c.Task}}">Apri il task {{$c.Task}}</a>{{if $c.Release}} · la risposta toglie l'attesa, il task resta aperto{{else}} · la risposta chiude la domanda{{end}}</p>{{else}}<p class="mut">Lavoratore: {{$c.Task}}</p>{{end}}
-{{with $c.Recommendation}}<div class="consiglio text">{{.}}</div>{{end}}
-{{if $c.Gone}}<div class="risk">Il lavoratore di questa domanda non c'è più: la risposta va data in chat.</div>
+{{if $c.Gone}}{{with $c.Recommendation}}<div class="consiglio prosa">{{prose .}}</div>{{end}}
+<div class="risk">Il lavoratore di questa domanda non c'è più: la risposta va data in chat.</div>
 {{else if .Running}}<p class="mut">Invio in corso…</p>
 {{else}}
 <form method="post" action="/serve-te/rispondi">
 <input type="hidden" name="csrf" value="{{.Token}}"><input type="hidden" name="id" value="{{$c.ID}}"><input type="hidden" name="versione" value="{{$c.Version}}">
-{{range $c.Options}}<div class="op"><b>{{.Label}}</b><span class="text">{{.Text}}</span><button name="azione" value="opzione-{{.Label}}">Scegli {{.Label}}</button></div>{{end}}
+{{if $c.Options}}<h4>Opzioni</h4>
+<div class="opz">{{range $c.Options}}<div class="op{{if .Recommended}} rec{{end}}"><div class="optxt"><b class="lab">{{.Label}}{{with .Title}} · {{.}}{{end}}</b>{{if .Recommended}}<span class="tag wip">consigliata</span>{{end}}{{with .Detail}}<span class="det">{{.}}</span>{{end}}</div><button{{if .Recommended}} class="pri"{{end}} name="azione" value="opzione-{{.Label}}">Scegli {{.Label}}</button></div>{{end}}</div>
+{{end}}
+{{with $c.Recommendation}}<div class="consiglio prosa">{{prose .}}</div>{{end}}
+{{if $c.Options}}<details class="altra"><summary class="mut">Altra risposta</summary>{{end}}
 <textarea name="testo" rows="2" maxlength="4000" aria-label="Risposta per {{$c.Code}}" placeholder="Risposta libera, come in chat"></textarea>
-<div class="row"><button class="pri" name="azione" value="testo">Invia risposta</button><span class="sp"></span><button name="azione" value="chiudi">{{if $c.Release}}Non più rilevante (il task resta){{else}}Chiudi senza risposta / non più rilevante{{end}}</button></div>
+<div class="row"><button{{if not $c.Options}} class="pri"{{end}} name="azione" value="testo">Invia risposta</button></div>
+{{if $c.Options}}</details>{{end}}
+<div class="row chiudi"><span class="sp"></span><button name="azione" value="chiudi">{{if $c.Release}}Non più rilevante (il task resta){{else}}Chiudi senza risposta / non più rilevante{{end}}</button></div>
 </form>
 {{end}}
 </details>

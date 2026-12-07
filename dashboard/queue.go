@@ -31,9 +31,6 @@ type Decision struct {
 	Gone                        bool // the task has no record left to deliver an answer to
 }
 
-// Option is one choice parsed from a card's text.
-type Option struct{ Label, Text string }
-
 // Ask is one entry of the queue. ID is stable across reads.
 type Ask struct {
 	ID, Home, Task, Key string // Key is empty for a backlog hold
@@ -44,10 +41,13 @@ type Ask struct {
 	Question, Context   string
 	Options             []Option
 	Recommendation      string
-	URLs                []string
-	Opened              time.Time
-	Until               string // deferral date still in the future
-	Gone                bool
+	// ShownQuestion and ShownContext are the texts as the card shows them:
+	// without the options and recommendation, which have their own rows.
+	ShownQuestion, ShownContext string
+	URLs                        []string
+	Opened                      time.Time
+	Until                       string // deferral date still in the future
+	Gone                        bool
 }
 
 // Hold reports whether the card is a backlog item held for the captain.
@@ -120,9 +120,13 @@ func buildQueue(snap *Snapshot, decisions []Decision, now time.Time) Queue {
 	var q Queue
 	for _, c := range cards {
 		text := c.Question + "\n" + c.Context
-		c.Options, c.Recommendation = parseChoices(c.Question)
-		if c.Options == nil {
-			c.Options, c.Recommendation = parseChoices(c.Context)
+		c.ShownQuestion, c.ShownContext = c.Question, c.Context
+		if ch := parseChoices(c.Question); ch.Options != nil {
+			c.Options, c.Recommendation = ch.Options, ch.Recommendation
+			c.ShownQuestion = strings.TrimSpace(ch.Before + "\n\n" + ch.After)
+		} else if ch := parseChoices(c.Context); ch.Options != nil {
+			c.Options, c.Recommendation = ch.Options, ch.Recommendation
+			c.ShownContext = strings.TrimSpace(ch.Before + "\n\n" + ch.After)
 		}
 		for _, u := range anyURL.FindAllString(text, -1) {
 			if u = strings.TrimRight(u, ".,;:"); !slices.Contains(c.URLs, u) && webURL(u) != "" {
@@ -174,101 +178,6 @@ func excerpt(s string, n int) string {
 		return string(r[:n]) + "…"
 	}
 	return s
-}
-
-var (
-	numbered  = regexp.MustCompile(`\(([1-9]|[A-Ha-h])\)\s`)
-	spelled   = regexp.MustCompile(`\b(?:Opzione|Option|opzione|option) ([1-9]|[A-H])\s*[:)-]\s`)
-	choiceCue = regexp.MustCompile(`(?i)\b(opzioni|options|scelte)\b`)
-	advice    = regexp.MustCompile(`(?i)\b(raccomandazione|raccomando|raccomandata:|consiglio:|recommendation|recommended:)`)
-	question  = regexp.MustCompile(`(?m)(?:^|[.?] )\s*(?:Q\d+\b|[1-9]\) )`)
-	afterList = regexp.MustCompile(`(?i)\b(raccomandazione|raccomando|consiglio:|recommendation|link:|report:|rapporto:|if nobody decides|se nessuno decide)`)
-)
-
-// parseChoices finds one unambiguous list of options and the recommendation.
-// It returns no options when the text holds none, several lists or several
-// questions: one button would then close questions it does not answer, so such
-// a card is answered in free text.
-func parseChoices(text string) ([]Option, string) {
-	if several(text) {
-		return nil, ""
-	}
-	var recommendation string
-	if loc := advice.FindStringIndex(text); loc != nil {
-		recommendation = text[loc[0]:]
-		for _, end := range []string{" Link:", " Report:", " Rapporto:", "\n\n"} {
-			recommendation, _, _ = strings.Cut(recommendation, end)
-		}
-		recommendation = strings.TrimSpace(recommendation)
-	}
-	marks := spelled.FindAllStringSubmatchIndex(text, -1)
-	if !sequence(text, marks) {
-		cue := choiceCue.FindStringIndex(text)
-		if cue == nil {
-			return nil, recommendation
-		}
-		marks = nil
-		for _, m := range numbered.FindAllStringSubmatchIndex(text, -1) {
-			if m[0] >= cue[1] {
-				marks = append(marks, m)
-			}
-		}
-		// Anything after the recommendation refers to the options, it adds none.
-		if loc := advice.FindStringIndex(text[cue[1]:]); loc != nil {
-			marks = slices.DeleteFunc(marks, func(m []int) bool { return m[0] >= cue[1]+loc[0] })
-		}
-		if !sequence(text, marks) {
-			return nil, recommendation
-		}
-	}
-	options := make([]Option, len(marks))
-	for i, m := range marks {
-		end := len(text)
-		if i+1 < len(marks) {
-			end = marks[i+1][0]
-		}
-		body := text[m[1]:end]
-		if loc := afterList.FindStringIndex(body); loc != nil {
-			body = body[:loc[0]]
-		}
-		body, _, _ = strings.Cut(body, "\n\n")
-		options[i] = Option{Label: text[m[2]:m[3]], Text: strings.Trim(strings.TrimSpace(body), ",;")}
-		if options[i].Text == "" {
-			return nil, recommendation
-		}
-	}
-	return options, recommendation
-}
-
-// several reports whether the text asks more than one thing: two option or
-// recommendation headings, or two numbered questions opening sentences.
-func several(text string) bool {
-	if len(choiceCue.FindAllString(text, 2)) > 1 || len(advice.FindAllString(text, 2)) > 1 {
-		return true
-	}
-	// A numbered list right under an options heading is the options themselves.
-	head := text
-	if cue := choiceCue.FindStringIndex(text); cue != nil {
-		head = text[:cue[0]]
-	}
-	return len(question.FindAllString(head, 2)) > 1
-}
-
-// sequence reports whether the markers read 1, 2, 3 or A, B, C, at least two.
-func sequence(text string, marks [][]int) bool {
-	if len(marks) < 2 {
-		return false
-	}
-	first := text[marks[0][2]]
-	if first != '1' && first != 'A' && first != 'a' {
-		return false
-	}
-	for i, m := range marks {
-		if text[m[2]] != first+byte(i) {
-			return false
-		}
-	}
-	return true
 }
 
 // openFold prints the open decisions of one status log. The fold itself belongs
