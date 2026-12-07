@@ -145,7 +145,8 @@ type planText struct {
 var editedKeys = []string{"parent", "target", "commitment"}
 
 // splitBody takes out the effective (last) line of each edited key; every other
-// line, earlier quoted key lines and tickets included, stays in the notes.
+// line, earlier quoted key lines and tickets included, stays in the notes. A
+// target that is not a bare date stays in the notes as written.
 func splitBody(body string) planText {
 	lines := strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n")
 	last := map[string]int{}
@@ -161,16 +162,19 @@ func splitBody(body string) planText {
 		if !ok {
 			continue
 		}
-		drop[i] = true
 		value := strings.TrimSpace(keyLine.FindStringSubmatch(lines[i])[2])
 		switch key {
 		case "parent":
 			t.Parent = strings.Trim(value, "`")
 		case "target":
-			t.Target = isoPrefix.FindString(value)
+			if _, err := time.Parse(time.DateOnly, value); err != nil {
+				continue
+			}
+			t.Target = value
 		case "commitment":
 			t.Commitment = value
 		}
+		drop[i] = true
 	}
 	var rest []string
 	for i, line := range lines {
@@ -182,9 +186,9 @@ func splitBody(body string) planText {
 	return t
 }
 
-// joinBody writes the key lines after the notes. A cleared key whose name is
-// still quoted in the notes gets an empty line, so the quote does not win.
-func joinBody(t planText) string {
+// joinBody writes the key lines after the notes. A key cleared from was whose
+// name is still quoted in the notes gets an empty line, so the quote does not win.
+func joinBody(t, was planText) string {
 	has := func(key string) bool {
 		for _, line := range strings.Split(t.Notes, "\n") {
 			if m := keyLine.FindStringSubmatch(line); m != nil && strings.EqualFold(m[1], key) {
@@ -197,11 +201,11 @@ func joinBody(t planText) string {
 	if t.Notes != "" {
 		lines = append(lines, t.Notes)
 	}
-	for _, kv := range [][2]string{{"parent", t.Parent}, {"target", t.Target}, {"commitment", t.Commitment}} {
+	for _, kv := range [][3]string{{"parent", t.Parent, was.Parent}, {"target", t.Target, was.Target}, {"commitment", t.Commitment, was.Commitment}} {
 		switch {
 		case kv[1] != "":
 			lines = append(lines, kv[0]+": "+kv[1])
-		case has(kv[0]):
+		case kv[2] != "" && has(kv[0]):
 			lines = append(lines, kv[0]+":")
 		}
 	}
@@ -377,7 +381,9 @@ func formText(r *http.Request, name, label string, limit int) (string, error) {
 }
 
 // readForm validates a posted form into v, starting from what the page showed.
+// v.Text holds the item's current text, so its current parent is kept as is.
 func readForm(r *http.Request, snap *Snapshot, v *editView) error {
+	was := v.Text
 	var err error
 	if v.Title, err = formText(r, "titolo", "titolo", titleLimit); err != nil {
 		return err
@@ -404,7 +410,7 @@ func readForm(r *http.Request, snap *Snapshot, v *editView) error {
 	if v.Text.Parent, err = formText(r, "sotto", "elemento padre", 100); err != nil {
 		return err
 	}
-	if v.Text.Parent != "" {
+	if v.Text.Parent != "" && v.Text.Parent != was.Parent {
 		want := parentLevel(v.Level)
 		ok := false
 		for _, n := range buildPlan(snap.Items).nodes {
@@ -490,7 +496,7 @@ func (s *Server) save(w http.ResponseWriter, r *http.Request) {
 			s.renderEdit(w, r, snap, v, http.StatusBadRequest)
 			return
 		}
-		body := joinBody(v.Text)
+		body := joinBody(v.Text, planText{})
 		c = Change{Op: "add", Home: v.Home, Title: v.Title, Kind: v.Level, Repo: v.Repo, Priority: v.Priority, Body: &body}
 		c.Event = fmt.Sprintf("il capitano ha creato %s {id} «%s» nella casa %s", levelNames[v.Level], v.Title, v.Home)
 		if d := describe(v); d != "" {
@@ -518,13 +524,13 @@ func (s *Server) save(w http.ResponseWriter, r *http.Request) {
 			s.renderEdit(w, r, snap, v, http.StatusConflict)
 			return
 		}
-		v.Version = version(full)
+		was := splitBody(full.Body)
+		v.Version, v.Text = version(full), was
 		if err := readForm(r, snap, &v); err != nil {
 			v.Err = err.Error()
 			s.renderEdit(w, r, snap, v, http.StatusBadRequest)
 			return
 		}
-		was := splitBody(full.Body)
 		c = Change{Op: "edit", Home: v.Home, ID: v.ID}
 		var what []string
 		if v.Title != full.Title {
@@ -570,7 +576,7 @@ func (s *Server) save(w http.ResponseWriter, r *http.Request) {
 			c.Archive = true
 		}
 		if v.Text != was {
-			body := joinBody(v.Text)
+			body := joinBody(v.Text, was)
 			c.Body = &body
 		}
 		if len(what) == 0 && c.Kind == "" {
@@ -604,7 +610,7 @@ func (s *Server) closeItem(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "richiesta rifiutata: ricarica la pagina e riprova", http.StatusForbidden)
 		return
 	}
-	snap := s.snapshot()
+	snap := s.refresh(true)
 	home, id := r.PostFormValue("casa"), r.PostFormValue("id")
 	it, err := editable(snap, home, id)
 	if err == nil {
@@ -654,23 +660,22 @@ func taskHref(home, id string) string {
 	return "/task/" + url.PathEscape(home) + "/" + url.PathEscape(id)
 }
 
-// Edited is one plan change made from here.
+// Edited is a plan change made from here that firstmate was not told of.
 type Edited struct {
 	Home, ID, Event, Err string
-	At                   time.Time
 }
 
-// recordChange keeps the outcome for the pages and forces the next view to reread.
+// recordChange keeps a change firstmate missed for the pages and forces the
+// next view to reread.
 func (s *Server) recordChange(c Change, id string, notified error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	e := Edited{Home: c.Home, ID: id, Event: strings.ReplaceAll(c.Event, "{id}", id), At: s.now()}
 	if notified != nil {
-		e.Err = notified.Error()
-	}
-	s.edited = append([]Edited{e}, s.edited...)
-	if len(s.edited) > 20 {
-		s.edited = s.edited[:20]
+		e := Edited{Home: c.Home, ID: id, Event: strings.ReplaceAll(c.Event, "{id}", id), Err: notified.Error()}
+		s.edited = append([]Edited{e}, s.edited...)
+		if len(s.edited) > 20 {
+			s.edited = s.edited[:20]
+		}
 	}
 	if c.Request != "" && c.Op != "close" {
 		s.requests[c.Request] = taskHref(c.Home, id)

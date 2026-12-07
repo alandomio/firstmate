@@ -14,9 +14,11 @@
 {{if $v.ParentNeed}}
 <label>Sotto {{if eq $v.Level "story"}}l'epic{{else}}la storia{{end}}<select name="sotto"{{if $v.New}} required{{end}}>
 <option value="">{{if $v.New}}scegli…{{else}}nessuna{{end}}</option>
+{{$other := and $v.Text.Parent (not (hasParent $v.Parents $v.Text.Parent))}}
+{{if $other}}<option value="{{$v.Text.Parent}}" selected>{{$v.Text.Parent}} · non tra quelli aperti</option>{{end}}
 {{range $v.Parents}}<option value="{{.ID}}"{{if eq .ID $v.Text.Parent}} selected{{end}}>{{.ID}} · {{.Title}}{{if ne .Home "principale"}} ({{.Home}}){{end}}</option>{{end}}
 </select></label>
-{{if and $v.Text.Parent (not (hasParent $v.Parents $v.Text.Parent))}}<p class="mut">Ora sotto {{$v.Text.Parent}}, che non è tra quelli aperti: scegline uno o lascia «nessuna» per staccarlo.</p>{{end}}
+{{if $other}}<p class="mut">Ora sotto {{$v.Text.Parent}}, che non è tra quelli aperti o non è in questa casa.</p>{{end}}
 {{end}}
 <div class="campi">
 <label>Progetto<input name="progetto" list="progetti" maxlength="100" value="{{$v.Repo}}" autocomplete="off"{{if $v.FixedRepo}} required{{end}}></label>

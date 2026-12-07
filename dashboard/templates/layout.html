@@ -30,7 +30,7 @@
 </body>
 </html>
 
-{{define "edited"}}{{range .}}{{if .Err}}<div class="risk">⚠ {{.Event}} {{.Err}}</div>{{end}}{{end}}{{end}}
+{{define "edited"}}{{range .}}<div class="risk">⚠ {{.Event}} {{.Err}}</div>{{end}}{{end}}
 
 {{define "remote"}}{{range .Remote}}<div class="note"><b>{{.Name}}</b> ({{.Remote}}): non ancora raggiungibile, il suo piano e le sue esecuzioni non sono in questa pagina.</div>{{end}}{{end}}
 

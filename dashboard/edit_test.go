@@ -141,8 +141,8 @@ func TestCreateStoryGoesThroughTasksAxi(t *testing.T) {
 	if n := strings.Count(f.calls(t), "[add]"); n != 1 {
 		t.Errorf("adds = %d", n)
 	}
-	if body := f.get(t, "/piano"); !strings.Contains(body, "Modifiche fatte da qui · 1") {
-		t.Error("the change is not listed on the plan")
+	if body := f.get(t, "/piano"); strings.Contains(body, "il capitano ha creato") {
+		t.Error("a change firstmate heard of is still shown on the plan")
 	}
 }
 
@@ -315,16 +315,77 @@ func TestBodySplitAndJoin(t *testing.T) {
 		t.Fatalf("split = %#v", got)
 	}
 	// A cleared key quoted earlier in the notes gets an empty line, so the quote does not come back.
+	was := got
 	got.Target, got.Commitment = "", ""
-	joined := joinBody(got)
+	joined := joinBody(got, was)
 	if !strings.HasSuffix(joined, "tickets: T-1\nparent: E-1\ntarget:") {
 		t.Errorf("join = %q", joined)
 	}
 	if k, _ := parseKeys(joined); !k.Target.IsZero() || k.Parent != "E-1" || k.Tickets != "T-1" {
 		t.Errorf("reread = %#v", k)
 	}
-	if joinBody(planText{}) != "" {
+	if joinBody(planText{}, planText{}) != "" {
 		t.Error("an empty body grew lines")
+	}
+}
+
+func TestTargetNotABareDateIsKeptAsWritten(t *testing.T) {
+	for _, line := range []string{"target: 2026-12-20 (provvisoria)", "target: fine mese"} {
+		was := splitBody("Contesto.\n" + line)
+		if was.Target != "" || !strings.HasSuffix(was.Notes, line) {
+			t.Errorf("%q split = %#v", line, was)
+		}
+		now := was
+		now.Notes += "\nAltro."
+		joined := joinBody(now, was)
+		if !strings.Contains(joined, line+"\n") || strings.HasSuffix(joined, "target:") {
+			t.Errorf("%q after a notes edit = %q", line, joined)
+		}
+	}
+	if k, _ := parseKeys(joinBody(planText{Notes: "target: 2026-12-20 (provvisoria)", Target: "2027-01-10"}, planText{})); k.Target.Format(time.DateOnly) != "2027-01-10" {
+		t.Errorf("a date set in the form does not win over the note: %v", k.Target)
+	}
+}
+
+func TestEditKeepsAParentThatIsNotOffered(t *testing.T) {
+	f := newEditFixture(t)
+	snap := f.server.snapshot()
+	snap.Items[0].State = "done"
+	page := f.get(t, "/task/principale/S-1/modifica")
+	if !strings.Contains(page, `<option value="E-1" selected>`) {
+		t.Fatalf("the closed parent is not the selected choice:\n%s", page)
+	}
+	form := f.form("casa", MainHome, "id", "S-1", "versione", version(snap.Items[1]), "titolo", "Altro titolo", "progetto", "demo",
+		"priorita", "2", "sotto", "E-1", "data", "2026-12-08", "note", "")
+	if w := f.post(savePath, form); w.Code != http.StatusSeeOther {
+		t.Fatalf("code = %d: %s", w.Code, w.Body)
+	}
+	if c := f.calls(t); strings.Contains(c, "--body-file") || strings.Contains(c, "elemento padre") {
+		t.Errorf("a title edit touched the parent:\n%s", c)
+	}
+	// A parent that is neither current nor open is still refused.
+	form.Set("sotto", "Z-9")
+	if w := f.post(savePath, form); w.Code != http.StatusBadRequest {
+		t.Errorf("unknown parent = %d", w.Code)
+	}
+}
+
+func TestCloseChecksTheCurrentState(t *testing.T) {
+	f := newEditFixture(t)
+	snap := f.server.snapshot()
+	f.get(t, "/task/principale/S-1")
+	// firstmate dispatches S-1 while the page is open.
+	later := *snap
+	later.Items = append([]Item(nil), snap.Items...)
+	later.Items[1].State = "in_flight"
+	loader := f.server.loader.(editLoader)
+	loader.snap = &later
+	f.server.loader = loader
+	if w := f.post(closePath, f.form("casa", MainHome, "id", "S-1")); w.Code != http.StatusConflict {
+		t.Errorf("close of work now in flight = %d: %s", w.Code, w.Body)
+	}
+	if c := f.calls(t); c != "" {
+		t.Errorf("a refused close ran a command:\n%s", c)
 	}
 }
 

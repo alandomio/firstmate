@@ -63,7 +63,7 @@ type Server struct {
 	sent  map[string]*Sending
 	sends sync.WaitGroup
 
-	edited   []Edited          // plan changes made from here, newest first
+	edited   []Edited          // plan changes firstmate was not told of, newest first
 	requests map[string]string // plan forms saved or being saved, to where they went
 }
 
@@ -149,21 +149,23 @@ func (s *Server) snapshot() *Snapshot {
 		if age < usableFor {
 			if age >= freshFor && !s.refreshing {
 				s.refreshing = true
-				go s.refresh()
+				go s.refresh(false)
 			}
 			s.mu.Unlock()
 			return snap
 		}
 	}
 	s.mu.Unlock()
-	return s.refresh()
+	return s.refresh(false)
 }
 
-func (s *Server) refresh() *Snapshot {
+// refresh reads the data again unless a fresh snapshot exists; force always
+// reads, after any read already running, for checks that must see the present.
+func (s *Server) refresh(force bool) *Snapshot {
 	s.load.Lock()
 	defer s.load.Unlock()
 	s.mu.Lock()
-	if s.snap != nil && s.now().Sub(s.readAt) < freshFor {
+	if !force && s.snap != nil && s.now().Sub(s.readAt) < freshFor {
 		defer s.mu.Unlock()
 		s.refreshing = false
 		return s.snap

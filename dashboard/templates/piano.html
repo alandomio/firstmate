@@ -17,8 +17,6 @@
 {{else}}<p class="mut">Nessuna data obiettivo.</p>{{end}}
 </div>
 
-{{if .Data.Edited}}<details class="note" id="modifiche"><summary>Modifiche fatte da qui · {{len .Data.Edited}}</summary>{{range .Data.Edited}}<div><span class="mut">{{clock .At}}</span> <a href="{{href .Home .ID}}">{{.ID}}</a>: {{.Event}}</div>{{end}}</details>{{end}}
-
 <h2>Epic → storie → task</h2>
 {{range .Data.Epics}}{{template "epic" (args . $.Data.Status)}}{{else}}<p class="mut">Nessuna epic nel piano.</p>{{end}}
 
