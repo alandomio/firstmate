@@ -2,6 +2,7 @@
 <h1>Board per stato</h1>
 {{template "remote" .}}
 {{template "filters" .}}
+{{if .Data.Risky}}<div class="risk"><b>⚠ Date a rischio:</b>{{range .Data.Risky}} <a href="{{href .Home .ID}}">{{.ID}}</a> {{.Title}} (entro {{day .Keys.Target}}: {{risk .}});{{end}}</div>{{end}}
 <div class="cols">
 {{range .Data.Columns}}
 <section class="col" id="col-{{.Key}}">
@@ -11,6 +12,7 @@
 <div class="row"><b><a href="{{href .Home .ID}}">{{.ID}}</a></b>{{with .Priority}}<span class="tag {{tone .}}">{{priority .}}</span>{{end}}<span class="sp"></span>{{with .Repo}}<span class="tag">{{.}}</span>{{end}}</div>
 <div>{{.Title}}</div>
 {{if ne .Home "principale"}}<span class="tag">{{.Home}}</span>{{end}}
+{{with .Risk}}<span class="tag ko" title="{{risk .}}">data a rischio · {{.ID}}</span>{{end}}
 {{if .BlockedBy}}<span class="tag att">dipende da {{join .BlockedBy}}</span>{{end}}
 {{if and .Held (ne .State "done")}}<span class="tag att">{{if eq .HoldKind "captain"}}decisione in attesa{{else}}in sospeso{{with .HoldKind}} · {{.}}{{end}}{{end}}</span>{{end}}
 {{range .Links}}{{if eq .Kind "pr"}}<div class="row">{{template "change" .URL}}</div>{{end}}{{end}}

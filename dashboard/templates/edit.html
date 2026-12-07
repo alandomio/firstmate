@@ -1,0 +1,38 @@
+{{define "content"}}
+{{$v := .Data}}
+{{if $v.New}}<h1>{{.Title}}</h1>{{else}}<div class="mut"><a href="{{href $v.Home $v.ID}}">← {{$v.ID}}</a></div><h1>Modifica {{$v.LevelName}} {{$v.ID}}</h1>{{end}}
+{{with $v.Err}}<div class="risk">⚠ {{.}}</div>{{end}}
+<form class="box modulo" method="post" action="/piano/salva">
+<input type="hidden" name="csrf" value="{{$v.Token}}"><input type="hidden" name="richiesta" value="{{$v.Request}}">
+<input type="hidden" name="id" value="{{$v.ID}}"><input type="hidden" name="versione" value="{{$v.Version}}">
+{{if $v.New}}
+<input type="hidden" name="livello" value="{{$v.Level}}">
+<div class="scelta" role="group" aria-label="Livello">{{range $l, $n := (dict "epic" "Epic" "story" "Storia" "task" "Task")}}<a class="btn" href="/piano/nuovo?livello={{$l}}"{{if eq $l $v.Level}} aria-current="true"{{end}}>{{$n}}</a>{{end}}</div>
+<label>Casa<select name="casa">{{range $v.Homes}}<option{{if eq . $v.Home}} selected{{end}}>{{.}}</option>{{end}}</select></label>
+{{else}}<input type="hidden" name="casa" value="{{$v.Home}}">{{end}}
+<label>Titolo<input name="titolo" required maxlength="200" value="{{$v.Title}}" autocomplete="off"></label>
+{{if $v.ParentNeed}}
+<label>Sotto {{if eq $v.Level "story"}}l'epic{{else}}la storia{{end}}<select name="sotto"{{if $v.New}} required{{end}}>
+<option value="">{{if $v.New}}scegli…{{else}}nessuna{{end}}</option>
+{{$other := and $v.Text.Parent (not (hasParent $v.Parents $v.Text.Parent))}}
+{{if $other}}<option value="{{$v.Text.Parent}}" selected>{{$v.Text.Parent}} · non tra quelli aperti</option>{{end}}
+{{range $v.Parents}}<option value="{{.ID}}"{{if eq .ID $v.Text.Parent}} selected{{end}}>{{.ID}} · {{.Title}}{{if ne .Home "principale"}} ({{.Home}}){{end}}</option>{{end}}
+</select></label>
+{{if $other}}<p class="mut">Ora sotto {{$v.Text.Parent}}, che non è tra quelli aperti o non è in questa casa.</p>{{end}}
+{{end}}
+<div class="campi">
+<label>Progetto<input name="progetto" list="progetti" maxlength="100" value="{{$v.Repo}}" autocomplete="off"{{if $v.FixedRepo}} required{{end}}></label>
+<datalist id="progetti">{{range $v.Projects}}<option value="{{.}}">{{end}}</datalist>
+<label>Priorità<select name="priorita">{{if not $v.FixedPrio}}<option value="">nessuna</option>{{end}}{{range (list "0" "1" "2" "3" "4")}}<option value="{{.}}"{{if eq . $v.Priority}} selected{{end}}>P{{.}}</option>{{end}}</select></label>
+</div>
+{{if $v.CanTarget}}
+<div class="campi">
+<label>Data obiettivo<input type="date" name="data" value="{{$v.Text.Target}}"></label>
+<label>Impegno<input name="impegno" maxlength="300" value="{{$v.Text.Commitment}}" placeholder="a chi è stata promessa, e dove" autocomplete="off"></label>
+</div>
+<p class="mut">La data è a rischio quando mancano 7 giorni o meno, o è passata, e sotto restano task aperti.</p>
+{{end}}
+<label>Note<textarea name="note" rows="8" maxlength="20000">{{$v.Text.Notes}}</textarea></label>
+<div class="row"><button class="pri">{{if $v.New}}Crea{{else}}Salva{{end}}</button><span class="sp"></span><a href="{{if $v.New}}/piano{{else}}{{href $v.Home $v.ID}}{{end}}">Annulla</a></div>
+</form>
+{{end}}

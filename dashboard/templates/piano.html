@@ -1,6 +1,7 @@
 {{define "content"}}
-<h1>Piano e roadmap</h1>
+<div class="row"><h1>Piano e roadmap</h1><span class="sp"></span><a class="btn" href="/piano/nuovo?livello=epic">+ Epic</a><a class="btn" href="/piano/nuovo?livello=story">+ Storia</a><a class="btn" href="/piano/nuovo?livello=task">+ Task</a></div>
 {{template "remote" .}}
+{{template "edited" .Data.Edited}}
 {{template "filters" .}}
 <h2>Roadmap · date obiettivo</h2>
 <div class="road">
@@ -40,7 +41,7 @@
 
 {{define "epic"}}
 <section class="box epic">
-<div class="row">{{with .Node.Repo}}<span class="tag">{{.}}</span>{{end}}<h3><a href="{{href .Node.Home .Node.ID}}">{{.Node.ID}}</a> · {{.Node.Title}}</h3><span class="sp"></span>{{template "progress" .Node}}</div>
+<div class="row">{{with .Node.Repo}}<span class="tag">{{.}}</span>{{end}}<h3><a href="{{href .Node.Home .Node.ID}}">{{.Node.ID}}</a> · {{.Node.Title}}</h3><span class="sp"></span>{{template "progress" .Node}}{{template "tools" (list (newUnder "story" .Node) "+ storia")}}</div>
 {{template "goal" .Node}}
 {{range .Node.Children}}
 {{if eq .Level "story"}}{{template "story" (args . $.Status)}}{{else}}{{template "leaf" (args . $.Status)}}{{end}}
@@ -48,13 +49,15 @@
 </section>
 {{end}}
 
+{{define "tools"}}{{if ne (index . 0) ""}}<a class="add" href="{{index . 0}}">{{index . 1}}</a>{{end}}{{end}}
+
 {{define "progress"}}<span class="progress"><progress max="100" value="{{percent .}}"></progress> {{fraction .}}</span>{{end}}
 
 {{define "goal"}}{{if not .Keys.Target.IsZero}}<div><b>entro {{day .Keys.Target}}</b> <span class="mut">{{.Keys.Commitment}}</span></div>{{end}}{{with risk .}}<div class="risk">⚠ Data a rischio: {{.}}</div>{{end}}{{end}}
 
 {{define "story"}}
 <div class="story">
-<div class="row"><b><a href="{{href .Node.Home .Node.ID}}">{{.Node.ID}}</a> · {{.Node.Title}}</b>{{template "progress" .Node}}</div>
+<div class="row"><b><a href="{{href .Node.Home .Node.ID}}">{{.Node.ID}}</a> · {{.Node.Title}}</b>{{template "progress" .Node}}<span class="sp"></span>{{template "tools" (list (newUnder "task" .Node) "+ task")}}</div>
 {{template "goal" .Node}}
 {{range .Node.Children}}{{template "leaf" (args . $.Status)}}{{end}}
 </div>

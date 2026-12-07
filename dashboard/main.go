@@ -1,6 +1,7 @@
 // Command dashboard serves firstmate's plan, executions and open captain
-// decisions on this machine's Tailscale address. Its only write is relaying an
-// answer (answer.go). Start it with bin/fm-dashboard.sh.
+// decisions on this machine's Tailscale address. Its writes are relaying an
+// answer (answer.go) and changing the plan (edit.go), both through guarded
+// commands. Start it with bin/fm-dashboard.sh.
 package main
 
 import (

@@ -15,3 +15,6 @@ config/
 !.agents/skills/retrospective/reports/.gitkeep
 
 .tools/
+
+# `go build` inside dashboard/ leaves its binary there; bin/fm-dashboard.sh builds into the user cache.
+/dashboard/dashboard

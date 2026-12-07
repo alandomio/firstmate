@@ -1,7 +1,8 @@
 package main
 
-// The dashboard's only write: relaying the captain's answer through the same
-// guarded commands a chat answer uses. Nothing here writes a home's files.
+// The answer write: relaying the captain's answer through the same guarded
+// commands a chat answer uses. Nothing here writes a home's files; the other
+// writes, to the plan, are in edit.go.
 
 import (
 	"bytes"
@@ -85,20 +86,26 @@ func (s *Source) Answer(ctx context.Context, snap *Snapshot, card Ask, text stri
 // guarded runs one guarded command against a home. It does not share the readers'
 // process limit, so a slow page load never delays an answer.
 func guarded(ctx context.Context, home, stdin, name string, args ...string) error {
+	_, err := guardedOut(ctx, home, stdin, name, args...)
+	return err
+}
+
+// guardedOut is guarded returning the command's standard output.
+func guardedOut(ctx context.Context, home, stdin, name string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir, cmd.Env = home, homeEnv(home)
 	cmd.Stdin = strings.NewReader(stdin)
 	cmd.WaitDelay = time.Second
-	var out bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &out
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
-		msg := strings.TrimSpace(out.String())
+		msg := strings.TrimSpace(stderr.String() + "\n" + stdout.String())
 		if r := []rune(msg); len(r) > 600 {
 			msg = "…" + string(r[len(r)-600:])
 		}
-		return fmt.Errorf("%s: %v: %s", filepath.Base(name), err, msg)
+		return "", fmt.Errorf("%s: %v: %s", filepath.Base(name), err, msg)
 	}
-	return nil
+	return stdout.String(), nil
 }
 
 // Sending is one answer on its way, or its outcome.

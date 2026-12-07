@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -204,4 +205,7 @@ func (f fixedLoader) Pipeline(context.Context, Home, string) (*Pipeline, error) 
 }
 func (f fixedLoader) Answer(context.Context, *Snapshot, Ask, string) (bool, error) {
 	return true, nil
+}
+func (f fixedLoader) WritePlan(context.Context, *Snapshot, Change) (string, error, error) {
+	return "", nil, errors.New("not in this test")
 }
