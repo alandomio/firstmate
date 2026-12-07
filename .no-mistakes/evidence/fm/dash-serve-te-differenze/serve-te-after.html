@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false,"historyEnabled":false}'>
+<title>Serve te · firstmate</title>
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/app.js"></script>
+<script src="/static/htmx-2.0.11.min.js" defer></script>
+</head>
+<body>
+<header class="top">
+<b>⚓ firstmate</b>
+<nav class="main">
+<a href="/serve-te" aria-current="page">Serve te <span class="tag">4</span></a>
+<a href="/board">Board</a>
+<a href="/piano">Piano</a>
+</nav>
+<span class="sp"></span>
+<span class="mut desk">aggiornato 07/12 22:08 · solo rete Tailscale</span>
+<button type="button" id="tema" aria-label="Tema chiaro o scuro">◐</button>
+</header>
+<main id="main" hx-get="/serve-te" hx-trigger="every 30s" hx-select="#main" hx-swap="outerHTML">
+
+
+
+<h1>Serve te <span class="mut">· 4 schede</span></h1>
+<div class="row codici"><a class="tag" href="#s%3aprincipale%3acrew-db%3apick-db">Q161</a></div>
+<div class="filtri"><span class="mut">Progetto</span>
+<a class="btn" href="/serve-te" aria-current="true">Tutti</a>
+<a class="btn" href="/serve-te?progetto=demo">demo</a><a class="btn" href="/serve-te?progetto=sito">sito</a>
+</div>
+
+
+
+
+<h2>Decisioni</h2>
+
+
+<article class="box dec" id="h:principale:lab-menu">
+<div class="row meta"><span class="tag">Decisione</span><span class="tag">sito</span><a href="/task/principale/lab-menu">dettagli</a><span class="mut">aperta da 2 min</span></div>
+<h3>Uniamo la PR del nuovo menu adesso o dopo il rilascio?</h3>
+
+<div class="prosa"><p>La PR è pronta e verde. Formato date ISO-8601.</p></div>
+
+<form method="post" action="/serve-te/rispondi">
+<input type="hidden" name="csrf" value="483bfb4f91ef6fa96bbc6ef69bfe97421bb90a833788312b87ba1c23cedf0ff0"><input type="hidden" name="id" value="h:principale:lab-menu"><input type="hidden" name="versione" value="e3a8306f65ec4f17">
+<div class="opz"><div class="op rec"><div class="optxt"><div><b class="lab">A · Adesso</b> <span class="tag wip">consigliata</span></div><span class="det">unire subito</span><span class="cons">→ rilascio con il menu nuovo</span></div><button class="pri" name="azione" value="opzione-A">Scegli A</button></div><div class="op"><div class="optxt"><div><b class="lab">B · Dopo</b></div><span class="det">unire dopo il rilascio</span><span class="cons">→ menu vecchio ancora una settimana</span></div><button name="azione" value="opzione-B">Scegli B</button></div></div>
+
+<p class="consiglio"><b>Consiglio A:</b> è già provata</p>
+
+<details class="altra"><summary class="mut">Altra risposta o domanda</summary>
+<textarea name="testo" rows="2" maxlength="4000" aria-label="Risposta per Uniamo la PR del nuovo menu adesso o dopo il rilascio?" placeholder="Testo libero, come in chat"></textarea>
+<div class="row"><button name="azione" value="testo">Invia risposta</button></div>
+</details>
+</form>
+
+</article>
+
+
+<article class="box dec" id="s:principale:crew-db:pick-db">
+<div class="row meta"><span class="cod">Q161</span><span class="tag">Decisione</span><span class="tag">demo</span><a href="/task/principale/crew-db">dettagli</a><span class="mut">aperta da 6 min</span></div>
+<h3>Quale database usiamo per la cache? Lavoratore: crew-db. Report: report.md</h3>
+<div class="prosa"><p>Quale database usiamo per la cache? Lavoratore: crew-db.<br>Report: report.md</p></div>
+
+
+<form method="post" action="/serve-te/rispondi">
+<input type="hidden" name="csrf" value="483bfb4f91ef6fa96bbc6ef69bfe97421bb90a833788312b87ba1c23cedf0ff0"><input type="hidden" name="id" value="s:principale:crew-db:pick-db"><input type="hidden" name="versione" value="f2439fec2ede3f05">
+
+
+
+
+<textarea name="testo" rows="2" maxlength="4000" aria-label="Risposta per Q161" placeholder="Testo libero, come in chat"></textarea>
+<div class="row"><button class="pri" name="azione" value="testo">Invia Q161</button></div>
+
+</form>
+
+</article>
+
+
+
+<details class="gruppo" id="lavori"><summary><h2>Blocchi e richieste dei lavori · 2</h2></summary>
+
+
+<article class="box dec" id="s:principale:crew-db:net">
+<div class="row meta"><span class="tag">Blocco</span><span class="tag">demo</span><a href="/task/principale/crew-db">dettagli</a><span class="mut">aperta da 3 min</span></div>
+<h3>manca l&#39;accesso alla rete del cliente</h3>
+<div class="prosa"><p>manca l&#39;accesso alla rete del cliente</p></div>
+
+
+<form method="post" action="/serve-te/rispondi">
+<input type="hidden" name="csrf" value="483bfb4f91ef6fa96bbc6ef69bfe97421bb90a833788312b87ba1c23cedf0ff0"><input type="hidden" name="id" value="s:principale:crew-db:net"><input type="hidden" name="versione" value="ee5e0bca3157a27d">
+
+
+
+
+<textarea name="testo" rows="2" maxlength="4000" aria-label="Risposta per manca l&#39;accesso alla rete del cliente" placeholder="Testo libero, come in chat"></textarea>
+<div class="row"><button class="pri" name="azione" value="testo">Invia risposta</button></div>
+
+</form>
+
+</article>
+
+
+<article class="box dec" id="s:principale:crew-db:Q12">
+<div class="row meta"><span class="tag">Richiesta</span><span class="tag">demo</span><a href="/task/principale/crew-db">dettagli</a><span class="mut">aperta da 5 min</span></div>
+<h3>Chiave a forma di codice, va mostrata senza codice?</h3>
+<div class="prosa"><p>Chiave a forma di codice, va mostrata senza codice?</p></div>
+
+
+<form method="post" action="/serve-te/rispondi">
+<input type="hidden" name="csrf" value="483bfb4f91ef6fa96bbc6ef69bfe97421bb90a833788312b87ba1c23cedf0ff0"><input type="hidden" name="id" value="s:principale:crew-db:Q12"><input type="hidden" name="versione" value="e2373858692e9640">
+
+
+
+
+<textarea name="testo" rows="2" maxlength="4000" aria-label="Risposta per Chiave a forma di codice, va mostrata senza codice?" placeholder="Testo libero, come in chat"></textarea>
+<div class="row"><button class="pri" name="azione" value="testo">Invia risposta</button></div>
+
+</form>
+
+</article>
+
+</details>
+
+<h2>Risposte recenti</h2>
+<div class="box recenti"><div class="tk"><span class="cod">Q160</span><span class="tag">demo</span><b>opzione B · Solo raccolta</b><span class="mut">dalla dashboard · 07/12 22:09 · arrivata al lavoratore</span></div></div>
+
+
+</main>
+</body>
+</html>
+
+
+
+
+
+
+
+
+
+
