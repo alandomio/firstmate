@@ -415,7 +415,7 @@ Bootstrap reports a code-root `data/backlog.md` or `data/done-archive.md` that i
 
 The dashboard plan is ordinary backlog items, written with fields tasks-axi already stores.
 Each home, secondmate homes included, keeps its own items in its own backlog, and the dashboard aggregates every home's.
-[`backlog-management`](../.agents/skills/backlog-management/SKILL.md) owns filing and editing them.
+[`backlog-management`](../.agents/skills/backlog-management/SKILL.md) owns filing and editing them; the captain can also change them from the dashboard, whose writes `bin/fm-dashboard.sh --help` lists.
 
 | Level | Marked by | Key lines it may carry |
 | --- | --- | --- |

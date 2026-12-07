@@ -12,27 +12,41 @@
 # It listens on this machine's Tailscale IPv4 address only (`tailscale ip -4`),
 # port 8787 unless --port says otherwise, and refuses to start without one.
 # There is no login: the tailnet is the access boundary, so anyone on it can
-# read the pages and answer an open question as the captain.
+# read the pages, answer an open question and change the plan as the captain.
 # Data is read only while someone is looking, at most once a minute; the first
 # read after a start takes longest (tens of seconds on a busy machine, minutes
 # for the open decisions of long status logs, which Serve te shows when ready).
 #
-# Pages: /serve-te, /board, /piano, /task/<home>/<id>.
+# Pages: /serve-te, /board, /piano, /task/<home>/<id>, and the plan forms
+# /piano/nuovo and /task/<home>/<id>/modifica.
 # It reads $FM_HOME (default: this checkout) through bin/fm-tasks-axi.sh,
 # tasks-axi, state/*.meta, state/*.status, the open-decision fold of
 # bin/fm-classify-lib.sh, bin/fm-crew-state.sh and `no-mistakes axi
 # status|rounds`, plus the local secondmate homes listed in
 # data/secondmates.md; remote ones are shown as not reachable.
 #
-# Its one write is POST /serve-te/rispondi, which needs the page's same-origin
-# token and relays an answer on the first tap, with no confirmation:
+# It has three writes, each a POST that needs the page's same-origin token and
+# acts on the first tap, with no confirmation. POST /serve-te/rispondi relays
+# an answer:
 #   - an open status-log key: bin/fm-send.sh <task> --resolve-key <key>;
 #   - a captain hold: bin/fm-captain-hold.sh answer, with --release unless the
 #     item's kind is captain, so a held work item is never closed from here;
 #   - then bin/fm-inbox.sh note in $FM_HOME, so firstmate learns of the answer.
 # Every answer text opens by saying it came from the dashboard. "Not relevant
 # any more" is sent through the same commands as an answer saying so.
-# It never merges, releases or tears anything down.
+# POST /piano/salva creates an epic, story or task (tasks-axi add --mint) or
+# edits one (tasks-axi update: title, project, priority, notes, and the parent,
+# target and commitment key lines of docs/configuration.md "Dashboard plan"),
+# and POST /piano/chiudi closes one (tasks-axi done), always through
+# bin/fm-tasks-axi.sh in the item's own local home; an edit refuses when the
+# item changed since the form was shown, and closing refuses an item in flight,
+# with active work, or held for a captain decision. Each change then reaches
+# firstmate as a bin/fm-inbox.sh note in $FM_HOME saying it came from the
+# dashboard. Items of a remote home are read-only here.
+# A target date is at risk when it is 7 days away or less, or past, while the
+# epic or story still has open tasks (or none yet); Piano, the item page and
+# Board flag it. It never deletes, merges, dispatches, releases or tears
+# anything down.
 set -eu
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

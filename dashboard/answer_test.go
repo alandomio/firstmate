@@ -44,6 +44,9 @@ type answeringLoader struct {
 func (a answeringLoader) Decisions(context.Context, []Home) ([]Decision, []string) {
 	return a.decisions, nil
 }
+func (a answeringLoader) WritePlan(ctx context.Context, snap *Snapshot, c Change) (string, error, error) {
+	return a.source.WritePlan(ctx, snap, c)
+}
 func (a answeringLoader) Answer(ctx context.Context, snap *Snapshot, card Ask, text string) (bool, error) {
 	return a.source.Answer(ctx, snap, card, text)
 }

@@ -22,13 +22,15 @@
 <span class="mut desk">solo rete Tailscale</span>
 <button type="button" id="tema" aria-label="Tema chiaro o scuro">◐</button>
 </header>
-<main id="main" hx-get="{{.Self}}" hx-trigger="every 30s" hx-select="#main" hx-swap="outerHTML">
+<main id="main"{{if not .Static}} hx-get="{{.Self}}" hx-trigger="every 30s" hx-select="#main" hx-swap="outerHTML"{{end}}>
 {{range .Warnings}}<div class="risk">⚠ {{.}}</div>{{end}}
 {{block "content" .}}{{end}}
 <p class="stamp mut">Dati letti il {{clock .Taken}}</p>
 </main>
 </body>
 </html>
+
+{{define "edited"}}{{range .}}{{if .Err}}<div class="risk">⚠ {{.Event}} {{.Err}}</div>{{end}}{{end}}{{end}}
 
 {{define "remote"}}{{range .Remote}}<div class="note"><b>{{.Name}}</b> ({{.Remote}}): non ancora raggiungibile, il suo piano e le sue esecuzioni non sono in questa pagina.</div>{{end}}{{end}}
 

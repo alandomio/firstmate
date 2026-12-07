@@ -27,6 +27,7 @@ var columnTitles = []struct{ Key, Title string }{
 type Card struct {
 	Item
 	Runs []Run
+	Risk *Node // the epic or story whose target date this card puts at risk
 }
 
 type Column struct {
@@ -37,8 +38,9 @@ type Column struct {
 
 type Board struct {
 	Columns  []Column
-	Strip    []Run  // runs with no backlog item
-	Offboard []Card // runs whose item is not on the board
+	Strip    []Run   // runs with no backlog item
+	Offboard []Card  // runs whose item is not on the board
+	Risky    []*Node // epics and stories whose target date is at risk
 }
 
 // column decides where an item sits; "" keeps it off the board.
@@ -169,4 +171,36 @@ func projects(snap *Snapshot, now time.Time) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// markRisk lists the epics and stories at risk, soonest first, and tags each
+// open card below one of them with the nearest such ancestor.
+func markRisk(b *Board, items []Item, project string, now time.Time) {
+	plan := buildPlan(items)
+	type key struct{ home, id string }
+	under := map[key]*Node{}
+	for _, n := range plan.Roadmap {
+		if n.Risk(now) == "" || n.Level() == "task" {
+			continue
+		}
+		match := project == ""
+		n.walk(map[*Node]bool{}, func(c *Node) { match = match || c.Repo == project })
+		if match {
+			b.Risky = append(b.Risky, n)
+		}
+		// The nearest at-risk ancestor wins: a story over its epic, in either order.
+		n.walk(map[*Node]bool{}, func(c *Node) {
+			if prev := under[key{c.Home, c.ID}]; c != n && (prev == nil || prev.Level() == "epic") {
+				under[key{c.Home, c.ID}] = n
+			}
+		})
+	}
+	for i := range b.Columns {
+		for j := range b.Columns[i].Cards {
+			c := &b.Columns[i].Cards[j]
+			if c.State != "done" {
+				c.Risk = under[key{c.Home, c.ID}]
+			}
+		}
+	}
 }

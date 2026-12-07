@@ -1,6 +1,6 @@
 package main
 
-// Server-rendered pages. Every route but answerPath is a read.
+// Server-rendered pages. Every route but writePaths (edit.go) is a read.
 
 import (
 	"bytes"
@@ -36,6 +36,7 @@ type Loader interface {
 	Decisions(ctx context.Context, homes []Home) ([]Decision, []string)
 	Pipeline(ctx context.Context, home Home, task string) (*Pipeline, error)
 	Answer(ctx context.Context, snap *Snapshot, card Ask, text string) (delivered bool, err error)
+	WritePlan(ctx context.Context, snap *Snapshot, c Change) (id string, notified, err error)
 }
 
 type Server struct {
@@ -58,9 +59,12 @@ type Server struct {
 	foldedAt     time.Time // its end; zero asks for a new read
 	folding      bool
 
-	token string // CSRF token of the answer form
+	token string // CSRF token of every form
 	sent  map[string]*Sending
 	sends sync.WaitGroup
+
+	edited   []Edited          // plan changes made from here, newest first
+	requests map[string]string // plan forms saved or being saved, to where they went
 }
 
 // NewServer accepts requests addressed to one of hosts or to a *.ts.net name.
@@ -69,11 +73,11 @@ func NewServer(loader Loader, hosts []string) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{loader: loader, hosts: map[string]bool{}, now: time.Now, pages: map[string]*template.Template{}, token: token, sent: map[string]*Sending{}}
+	s := &Server{loader: loader, hosts: map[string]bool{}, now: time.Now, pages: map[string]*template.Template{}, token: token, sent: map[string]*Sending{}, requests: map[string]string{}}
 	for _, h := range hosts {
 		s.hosts[strings.ToLower(h)] = true
 	}
-	for _, page := range []string{"serve-te", "board", "piano", "task"} {
+	for _, page := range []string{"serve-te", "board", "piano", "task", "edit"} {
 		t, err := template.New("layout.html").Funcs(s.funcs()).ParseFS(assets, "templates/layout.html", "templates/"+page+".html")
 		if err != nil {
 			return nil, err
@@ -96,15 +100,19 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /board", s.board)
 	mux.HandleFunc("GET /piano", s.plan)
 	mux.HandleFunc("GET /task/{home}/{id}", s.task)
+	mux.HandleFunc("GET "+newPath, s.newItem)
+	mux.HandleFunc("GET /task/{home}/{id}/modifica", s.editItem)
+	mux.HandleFunc("POST "+savePath, s.save)
+	mux.HandleFunc("POST "+closePath, s.closeItem)
 	return s.guard(mux)
 }
 
-// guard refuses every write but the answer endpoint, and foreign Host names, so
+// guard refuses every write but writePaths, and foreign Host names, so
 // a web page elsewhere cannot rebind its own name to this address and read it.
 func (s *Server) guard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		allow := "GET, HEAD"
-		if r.URL.Path == answerPath {
+		if writePaths[r.URL.Path] {
 			allow = "POST"
 		}
 		if !slices.Contains(strings.Split(allow, ", "), r.Method) {
@@ -247,6 +255,7 @@ func (s *Server) serveTe(w http.ResponseWriter, r *http.Request) {
 
 type page struct {
 	Title, Nav, Self string
+	Static           bool // no periodic refresh: a form is open
 	Taken            time.Time
 	Warnings         []string
 	Remote           []Home
@@ -280,7 +289,9 @@ func (s *Server) board(w http.ResponseWriter, r *http.Request) {
 	snap := s.snapshot()
 	p := s.newPage(snap, r, "board", "Board")
 	p.Projects = projects(snap, s.now())
-	p.Data = buildBoard(snap, p.Project, r.URL.Query().Get("tutte"), s.now())
+	b := buildBoard(snap, p.Project, r.URL.Query().Get("tutte"), s.now())
+	markRisk(&b, snap.Items, p.Project, s.now())
+	p.Data = b
 	s.render(w, "board", p)
 }
 
@@ -291,6 +302,7 @@ type nodeArgs struct {
 }
 
 type planView struct {
+	Edited  []Edited
 	Roadmap []*Node
 	Epics   []*Node
 	Loose   []*Node
@@ -317,7 +329,7 @@ func (s *Server) plan(w http.ResponseWriter, r *http.Request) {
 		}
 		return out
 	}
-	view := planView{Roadmap: keep(plan.Roadmap), Epics: keep(plan.Epics), Loose: keep(plan.Loose), Closed: keep(plan.Closed), Status: map[*Node]string{}}
+	view := planView{Edited: s.editedList(), Roadmap: keep(plan.Roadmap), Epics: keep(plan.Epics), Loose: keep(plan.Loose), Closed: keep(plan.Closed), Status: map[*Node]string{}}
 	for _, n := range append(plan.nodes, plan.Closed...) {
 		view.Status[n] = statusOf(n.Item, runsOf(snap, n.Item), s.now())
 	}
@@ -398,6 +410,11 @@ type taskView struct {
 
 	Pipelines    []*Pipeline
 	PipelineErrs []string
+
+	Token    string
+	Editable bool   // the edit form is offered
+	NoClose  string // why it cannot be closed from here; "" means it can
+	Edited   []Edited
 }
 
 func (s *Server) task(w http.ResponseWriter, r *http.Request) {
@@ -426,6 +443,18 @@ func (s *Server) task(w http.ResponseWriter, r *http.Request) {
 	keys, body := parseKeys(it.Body)
 	v := taskView{Item: it, Keys: keys, Sections: sections(body), Runs: runsOf(snap, it)}
 	v.Status = statusOf(it, v.Runs, s.now())
+	v.Token = s.token
+	if _, err := editable(snap, it.Home, it.ID); err == nil {
+		v.Editable = true
+		if err := closable(it, v.Runs); err != nil {
+			v.NoClose = err.Error()
+		}
+	}
+	for _, e := range s.editedList() {
+		if e.Home == it.Home && e.ID == it.ID {
+			v.Edited = append(v.Edited, e)
+		}
+	}
 	for _, run := range v.Runs {
 		for _, h := range snap.Homes {
 			if h.Name != run.Home || h.Remote != "" {
@@ -636,5 +665,21 @@ func (s *Server) funcs() template.FuncMap {
 			return "P" + p
 		},
 		"args": func(n *Node, status map[*Node]string) nodeArgs { return nodeArgs{n, status} },
+		"list": func(v ...string) []string { return v },
+		"node": func(it Item) *Node { return &Node{Item: it} },
+		"dict": func(kv ...string) map[string]string {
+			m := map[string]string{}
+			for i := 0; i+1 < len(kv); i += 2 {
+				m[kv[i]] = kv[i+1]
+			}
+			return m
+		},
+		"hasParent": func(list []*Node, id string) bool {
+			return slices.ContainsFunc(list, func(n *Node) bool { return n.ID == id })
+		},
+		"newUnder": func(level string, n *Node) string {
+			q := url.Values{"livello": {level}, "sotto": {n.Home + "/" + n.ID}}
+			return newPath + "?" + q.Encode()
+		},
 	}
 }
