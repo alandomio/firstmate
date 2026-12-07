@@ -23,7 +23,8 @@
 # tasks-axi, state/*.meta, state/*.status, the open-decision fold of
 # bin/fm-classify-lib.sh, bin/fm-crew-state.sh and `no-mistakes axi
 # status|rounds`, plus the local secondmate homes listed in
-# data/secondmates.md; remote ones are shown as not reachable.
+# data/secondmates.md; remote ones are shown as not reachable. Serve te shows
+# the open codes of $FM_HOME/data/question-codes.tsv (bin/fm-question-code.sh).
 #
 # It has three writes, each a POST that needs the page's same-origin token and
 # acts on the first tap, with no confirmation. POST /serve-te/rispondi relays
@@ -31,9 +32,11 @@
 #   - an open status-log key: bin/fm-send.sh <task> --resolve-key <key>;
 #   - a captain hold: bin/fm-captain-hold.sh answer, with --release unless the
 #     item's kind is captain, so a held work item is never closed from here;
-#   - then bin/fm-inbox.sh note in $FM_HOME, so firstmate learns of the answer.
-# Every answer text opens by saying it came from the dashboard. "Not relevant
-# any more" is sent through the same commands as an answer saying so.
+#   - then, when the card has a code, bin/fm-question-code.sh close <code>
+#     in $FM_HOME;
+#   - then bin/fm-inbox.sh note in $FM_HOME, naming the code, so firstmate
+#     learns of the answer.
+# Every answer text opens by saying it came from the dashboard.
 # POST /piano/salva creates an epic, story or task (tasks-axi add --mint) or
 # edits one (tasks-axi update: title, project, priority, notes, and the parent,
 # target and commitment key lines of docs/configuration.md "Dashboard plan"),
