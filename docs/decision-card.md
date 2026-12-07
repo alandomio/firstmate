@@ -51,7 +51,7 @@ There are no free-form options: a second question gets a second card.
 
 - The dashboard's Serve te page renders a card from its fields: the question and context as text, one row per option with its label, text and consequence, the recommended option marked with its reason, and the links.
   A tap on an option sends the option id and label (`opzione B · Collect only`) through the same guarded answer path as any other answer.
-- Decisions recorded before the card existed have no card.
+- Decisions recorded before the card existed have no card; re-holding or deferring one still works without a card and keeps its reason.
   The dashboard still reads their free text and turns the option lists it can recognise into buttons; that parser (`dashboard/choices.go`) is a compatibility reader, never a format to write.
 
 ## Example

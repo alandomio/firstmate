@@ -138,7 +138,8 @@ body_of() {  # <home> <id>
 
 reason_of() {  # <home> <id>
   (cd "$1" && tasks-axi show "$2" --full) \
-    | jq -Rr 'select(startswith("  hold_reason: ")) | sub("^  hold_reason: "; "") | fromjson | sub("^fm-hold-v1:"; "") | @base64d'
+    | jq -Rr 'select(startswith("  hold_reason: ")) | sub("^  hold_reason: "; "") | (fromjson? // .)
+      | if startswith("fm-hold-v1:") then sub("^fm-hold-v1:"; "") | @base64d else . end'
 }
 
 test_hold_requires_and_stores_a_card() {
@@ -187,6 +188,15 @@ test_hold_requires_and_stores_a_card() {
     && fail "a hold with an English card was accepted in an Italian home: $out"
   case "$out" in *"must be written in Italian"*) ;; *) fail "the hold did not name the language problem: $out" ;; esac
   rm -f "$home/config/decision-card-language"
+  # A hold recorded before cards existed is still deferred without a card and keeps its reason.
+  (cd "$home" && BD_DUE_REQUIRED=false tasks-axi add legacy "Legacy call" --kind captain --repo demo >/dev/null \
+    && tasks-axi hold legacy --reason "pick A or B" --kind captain >/dev/null) || fail "could not set up a legacy hold"
+  hold "$home" legacy --until 2099-03-01 >/dev/null 2>&1 || fail "deferring a legacy hold without a card was refused"
+  [ "$(reason_of "$home" legacy)" = "pick A or B" ] || fail "the legacy deferral lost its reason: $(reason_of "$home" legacy)"
+  case "$(body_of "$home" legacy)" in *"Decision card:"*) fail "the legacy deferral grew a card line" ;; esac
+  (cd "$home" && tasks-axi show legacy --full) | grep -q '2099-03-01' || fail "the legacy deferral did not record its date"
+  hold "$home" legacy --reason "pick A, B or C" >/dev/null 2>&1 || fail "re-holding a legacy hold with a new reason was refused"
+  [ "$(reason_of "$home" legacy)" = "pick A, B or C" ] || fail "the legacy re-hold did not take its new reason"
   pass "a hold needs a valid card, stores it in the body, and keeps it on re-hold"
 }
 

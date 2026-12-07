@@ -65,7 +65,7 @@ A card asks one question, gives 2 to 4 options each with its concrete consequenc
 Write it in the home's card language when `config/decision-card-language` sets one; `hold` refuses a card in clearly English text otherwise.
 Write the card's text in plain language: never show an internal key, task id, finding id, or shorthand such as "D1-D8", "option b", or "hold on X" without saying what it stands for.
 A terse or cryptic card is a defect to repair: rewrite it from the linked report or PR and re-hold the task with the new `--card`, which `hold` accepts idempotently.
-Holds recorded before the card existed stay readable as free text; re-hold one with a card when it next changes.
+Holds recorded before the card existed stay readable as free text, and a re-hold or "later" deferral of one keeps its reason (or takes a new `--reason`) without a card; re-hold one with a card when its question next changes.
 
 ## Operating sequence
 

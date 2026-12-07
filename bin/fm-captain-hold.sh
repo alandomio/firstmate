@@ -62,7 +62,8 @@
 # stderr, and the card is stored as one `Decision card: <json>` line in the
 # task body, which the dashboard renders field by field. Re-holding a task that
 # is still captain-held may omit `--card` to keep its stored card (a "later"
-# deferral). The hold reason defaults to the card's plain-text rendering, so
+# deferral); one held before cards existed keeps its reason instead, or takes
+# a new `--reason`. The hold reason defaults to the card's plain-text rendering, so
 # readers that show only the reason still see the whole card; `--reason`
 # replaces that rendering with a shorter text and never replaces the card.
 #
@@ -945,7 +946,7 @@ verify_entry_durable() {  # <origin-or-empty> <entry>; prints "<id> <how> <origi
 
 command_hold() {
   local id=${1:-} title='' reason='' repo='' origin='' until='' show state existing_title body='' hold_kind hold_set occurrence
-  local existing_hold_kind='' existing_held='' preserve_hold_set=0 stored_reason previous_origin='' hold_status=0
+  local existing_hold_kind='' existing_held='' preserve_hold_set=0 stored_reason='' previous_origin='' hold_status=0
   local card='' card_json='' previous_card='' reason_given='' card_language='' task_missing=0
 
   [ "$#" -ge 1 ] || { usage >&2; exit 2; }
@@ -1021,14 +1022,16 @@ command_hold() {
     [ -z "$origin" ] || body=$(printf 'Origin: %s' "$origin")
     task_missing=1
   fi
-  if [ -z "$card_json" ]; then
+  if [ -z "$card_json" ] && [ "$preserve_hold_set" = 1 ]; then
+    [ -n "$reason" ] || stored_reason=$(show_field_value "$show" hold_reason)
+    [ -n "$reason$stored_reason" ] || fail "task $id has neither a decision card nor a hold reason to keep; pass --card <file>"
+  elif [ -z "$card_json" ]; then
     {
       printf 'error: task %s was not held: a captain hold needs a strict decision card; write it to a file and pass --card <file>\n\n' "$id"
       "$SCRIPT_DIR/fm-decision-card.sh" template
     } >&2
     exit 1
-  fi
-  if [ -z "$reason" ]; then
+  elif [ -z "$reason" ]; then
     reason=$(printf '%s' "$card_json" | "$SCRIPT_DIR/fm-decision-card.sh" text ${card_language:+--language "$card_language"} -) \
       || fail "could not render the decision card of $id"
   fi
@@ -1045,7 +1048,7 @@ command_hold() {
     fi
   fi
   # bin/fm-hold-reason-lib.sh owns the storage constraint and reversible encoding.
-  stored_reason=$(fm_hold_reason_encode "$reason") || fail "could not encode the hold reason"
+  [ -n "$stored_reason" ] || stored_reason=$(fm_hold_reason_encode "$reason") || fail "could not encode the hold reason"
   # Publish the timestamp before the captain-hold annotation. A concurrent
   # snapshot may see the harmless stamp by itself, but can never see a newly
   # held task without the timestamp that defines this hold lifecycle's age.
