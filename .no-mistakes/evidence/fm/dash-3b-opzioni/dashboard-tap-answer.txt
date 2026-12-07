@@ -1,0 +1,5 @@
+$ POST /serve-te/rispondi id=h:principale:nightly azione=opzione-B  -> HTTP 303
+  state: done
+  held: no
+  body: "Resolution recorded by fm-captain-hold.\nDecision digest: 3892ba0560b4931a14598a463a3d77249432a8bf53ca3442596e4be982284367\nResolution mode: answered\n\nCaptain decision:\nRisposta del capitano (dalla dashboard): opzione B · Solo raccolta\n\nDecision card: {\"format\":\"fm-decision-card/v1
+$ state/inbox

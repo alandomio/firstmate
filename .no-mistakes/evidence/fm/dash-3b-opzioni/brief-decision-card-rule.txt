@@ -1,0 +1,8 @@
+   `note [at=<epoch>]: CANDIDATE - prevenzione: {what to change, and where}` and mention it in your final report.
+6. Make implementation choices yourself. If a decision belongs above the implementation worker (product choices, destructive actions),
+   append `needs-decision [at=<epoch>] [key=<key>]: card=<file> {question}` and stop. Firstmate will reply with the decision.
+   Write every captain decision as a strict decision card ({run-worktree}/docs/decision-card.md): one question in one sentence, short context with why it matters and what happens if nobody decides, 2 to 4 options A-D each with a label, its text and its concrete consequence, the recommended option with a one-line reason, and the full links to the pull request, ticket, or report. No free-form options: a second question gets its own card and its own key.
+   Save the card as JSON at `/tmp/fm-lab.rflpaR/data/briefx/decisions/<key>.json`, check it with `{run-worktree}/bin/fm-decision-card.sh validate --language 'Brazilian Portuguese' <file>` (it prints every problem and the template), then append `needs-decision [at=<epoch>] [key=<key>]: card=<file> {the card's question}` with the absolute file path.
+   Spell out every internal id, finding key, or shorthand such as "D3" or "option b" inside the card. Write the question, the options and the reason in Brazilian Portuguese.
+$ {run-worktree}/bin/fm-decision-card.sh validate --language 'Brazilian Portuguese' /tmp/fm-lab.rflpaR/data/worker1/decisions/k1.json
+exit=0

@@ -1,0 +1,63 @@
+$ fm-decision-card.sh validate --language Italian data/cards/q1.json
+exit=0
+$ fm-decision-card.sh validate --language Italian data/cards/en.json
+error: language: the question, options and reason must be written in Italian, not English
+
+A v1 decision card (docs/decision-card.md):
+exit=
+$ printf "  
+" | fm-decision-card.sh validate -
+error: card: must be exactly one JSON object
+
+exit=
+$ two concatenated cards | validate -
+error: card: must be exactly one JSON object
+
+exit=
+$ fm-captain-hold.sh hold nocard --title "Senza carta" --reason "scegli A o B"
+error: task nocard was not held: a captain hold needs a strict decision card; write it to a file and pass --card <file>
+
+{
+  "format": "fm-decision-card/v1",
+exit=
+$ tasks-axi show nocard
+error: "Task \"nocard\" not found in this backlog"
+code: NOT_FOUND
+$ fm-captain-hold.sh hold nightly --title ... --card data/cards/q1.json --repo demo
+nightly
+exit=
+$ fm-captain-hold.sh hold nightly --until 2099-01-01   (re-hold without --card)
+nightly
+exit=
+$ grep "Decision card:" data/backlog.md | wc -l
+1
+$ tasks-axi show nightly --full
+task:
+  id: nightly
+  title: Job notturno
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: yes
+  hold_reason: "fm-hold-v1:QXR0aXZhcmUgaWwgam9iIG5vdHR1cm5vIGRpIGFwcHJlbmRpbWVudG8gaW4gcHJvZHV6aW9uZT8KSWwgY29kaWNlIMOoIHVuaXRvIG1hIHNwZW50bzsgZmluY2jDqSBuZXNzdW5vIGRlY2lkZSwgb2duaSBjb3JyZXppb25lIHNpIHNjcml2ZSBhIG1hbm8uC
+  hold_kind: captain
+  hold_until: 2099-01-01
+  kind: captain
+  repo: demo
+  priority: "-"
+  created: 2026-12-07
+  closed: "-"
+  deps: none
+  links: none
+  body: "Captain hold set: 2026-12-07T14:14:29Z\nDecision card: {\"format\":\"fm-decision-card/v1\",\"code\":\"Q1\",\"project\":\"demo\",\"question\":\"Attivare il job notturno di apprendimento in produzione?\",\"context
+english card in Italian home exit=1
+blank card exit=1
+two cards exit=1
+hold without card exit=1
+hold english card in Italian home exit=1
+count: 1
+tasks[1]{id,state,kind,repo,title}:
+  nightly,queued,captain,demo,Job notturno
+help[2]:
+  - Run `tasks-axi show <id>` for full notes on a task
+  - Run `tasks-axi ready` to see unblocked queued work

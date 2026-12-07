@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false,"historyEnabled":false}'>
+<title>Serve te · firstmate</title>
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/app.js"></script>
+<script src="/static/htmx-2.0.11.min.js" defer></script>
+</head>
+<body>
+<header class="top">
+<b>⚓ firstmate</b>
+<nav class="main">
+<a href="/serve-te" aria-current="page">Serve te</a>
+<a href="/board">Board</a>
+<a href="/piano">Piano</a>
+</nav>
+<span class="sp"></span>
+<span class="mut desk">solo rete Tailscale</span>
+<button type="button" id="tema" aria-label="Tema chiaro o scuro">◐</button>
+</header>
+<main id="main" hx-get="/serve-te" hx-trigger="every 30s" hx-select="#main" hx-swap="outerHTML">
+
+
+
+<h1>Serve te · 4</h1>
+
+<div class="filtri"><span class="mut">Progetto</span>
+<a class="btn" href="/serve-te" aria-current="true">Tutti</a>
+<a class="btn" href="/serve-te?progetto=demo">demo</a>
+</div>
+
+
+
+
+
+<h2>Ultimi 7 giorni · 3</h2>
+
+
+<details class="box dec" id="s:principale:worker1:k2">
+<summary>
+<div class="row"><span class="tag">k2</span><span class="tag">demo</span><span class="tag att">decisione</span><span class="sp"></span><span class="mut">aperta da 4 min</span></div>
+<b>card=/tmp/fm-outside-card.json carta fuori dalla home</b>
+</summary>
+<h4>Domanda</h4>
+<div class="prosa"><p>card=/tmp/fm-outside-card.json carta fuori dalla home</p></div>
+
+
+<p class="mut">Lavoratore: worker1</p>
+
+<form method="post" action="/serve-te/rispondi">
+<input type="hidden" name="csrf" value="3dd164a349b74ce14b77610be496f0d7cdaa5b18644f68f030d654dd293121b6"><input type="hidden" name="id" value="s:principale:worker1:k2"><input type="hidden" name="versione" value="2990973a0adf9a7d">
+
+
+
+<textarea name="testo" rows="2" maxlength="4000" aria-label="Risposta per k2" placeholder="Risposta libera, come in chat"></textarea>
+<div class="row"><button class="pri" name="azione" value="testo">Invia risposta</button></div>
+
+<div class="row chiudi"><span class="sp"></span><button name="azione" value="chiudi">Chiudi senza risposta / non più rilevante</button></div>
+</form>
+
+</details>
+
+
+<details class="box dec" id="s:principale:worker1:k1">
+<summary>
+<div class="row"><span class="tag">k1</span><span class="tag">demo</span><span class="tag att">decisione</span><span class="sp"></span><span class="mut">aperta da 5 min</span></div>
+<b>Quale libreria usare per il parser delle date?</b>
+</summary>
+
+<h4>Contesto</h4><div class="prosa"><p>Il worker ha due strade e si ferma finché non si decide.</p></div>
+
+<p class="mut">Lavoratore: worker1</p>
+
+<form method="post" action="/serve-te/rispondi">
+<input type="hidden" name="csrf" value="3dd164a349b74ce14b77610be496f0d7cdaa5b18644f68f030d654dd293121b6"><input type="hidden" name="id" value="s:principale:worker1:k1"><input type="hidden" name="versione" value="f253a85f2911a0ba">
+<h4>Opzioni</h4>
+<div class="opz"><div class="op rec"><div class="optxt"><b class="lab">A · Libreria standard</b><span class="tag wip">consigliata</span><span class="det">usare solo la libreria standard</span><span class="cons">→ più codice da scrivere, nessuna dipendenza</span></div><button class="pri" name="azione" value="opzione-A">Scegli A</button></div><div class="op"><div class="optxt"><b class="lab">B · Dipendenza esterna</b><span class="det">aggiungere una dipendenza piccola e mantenuta</span><span class="cons">→ meno codice, una dipendenza in più da aggiornare</span></div><button name="azione" value="opzione-B">Scegli B</button></div></div>
+
+<div class="consiglio prosa"><p>Consiglio A: il formato è uno solo e semplice</p></div>
+<details class="altra"><summary class="mut">Altra risposta</summary>
+<textarea name="testo" rows="2" maxlength="4000" aria-label="Risposta per k1" placeholder="Risposta libera, come in chat"></textarea>
+<div class="row"><button name="azione" value="testo">Invia risposta</button></div>
+</details>
+<div class="row chiudi"><span class="sp"></span><button name="azione" value="chiudi">Chiudi senza risposta / non più rilevante</button></div>
+</form>
+
+</details>
+
+
+<details class="box dec" id="h:principale:legacy">
+<summary>
+<div class="row"><span class="tag">legacy</span><span class="tag">demo</span><span class="tag att">decisione</span><span class="sp"></span><span class="mut">aperta da 15 h 15</span></div>
+<b>Vecchia decisione</b>
+</summary>
+<h4>Domanda</h4>
+<div class="prosa"><p>Tenere tutto o tagliare? A = tenere tutto, B = tagliare</p></div>
+
+
+<p class="mut"><a href="/task/principale/legacy">Apri il task legacy</a> · la risposta chiude la domanda</p>
+
+<form method="post" action="/serve-te/rispondi">
+<input type="hidden" name="csrf" value="3dd164a349b74ce14b77610be496f0d7cdaa5b18644f68f030d654dd293121b6"><input type="hidden" name="id" value="h:principale:legacy"><input type="hidden" name="versione" value="10e136064378d950">
+
+
+
+<textarea name="testo" rows="2" maxlength="4000" aria-label="Risposta per legacy" placeholder="Risposta libera, come in chat"></textarea>
+<div class="row"><button class="pri" name="azione" value="testo">Invia risposta</button></div>
+
+<div class="row chiudi"><span class="sp"></span><button name="azione" value="chiudi">Chiudi senza risposta / non più rilevante</button></div>
+</form>
+
+</details>
+
+
+
+<details class="gruppo" id="rimandate"><summary><h2>Rimandate a una data · 1</h2></summary>
+
+
+<details class="box dec" id="h:principale:nightly">
+<summary>
+<div class="row"><span class="tag">Q1</span><span class="tag">demo</span><span class="tag att">decisione</span><span class="tag ko">urgente</span><span class="sp"></span><span class="mut">aperta da 1 min · rimandata al 2099-01-01</span></div>
+<b>Attivare il job notturno di apprendimento in produzione?</b>
+</summary>
+
+<h4>Contesto</h4><div class="prosa"><p>Il codice è unito ma spento; finché nessuno decide, ogni correzione si scrive a mano.</p></div>
+<h4>Collegamenti</h4><div><a href="https://example.com/demo/merge_requests/707" target="_blank" rel="noopener">https://example.com/demo/merge_requests/707</a></div>
+<p class="mut"><a href="/task/principale/nightly">Apri il task nightly</a> · la risposta chiude la domanda</p>
+
+<form method="post" action="/serve-te/rispondi">
+<input type="hidden" name="csrf" value="3dd164a349b74ce14b77610be496f0d7cdaa5b18644f68f030d654dd293121b6"><input type="hidden" name="id" value="h:principale:nightly"><input type="hidden" name="versione" value="ffe1e1f29cb2bced">
+<h4>Opzioni</h4>
+<div class="opz"><div class="op"><div class="optxt"><b class="lab">A · Ogni notte</b><span class="det">eseguirlo ogni notte e pubblicare quello che impara</span><span class="cons">→ impara da solo, ma può imparare risposte sbagliate</span></div><button name="azione" value="opzione-A">Scegli A</button></div><div class="op rec"><div class="optxt"><b class="lab">B · Solo raccolta</b><span class="tag wip">consigliata</span><span class="det">eseguirlo e tenere quello che impara in attesa di approvazione</span><span class="cons">→ nessun rischio, costa tempo di revisione</span></div><button class="pri" name="azione" value="opzione-B">Scegli B</button></div><div class="op"><div class="optxt"><b class="lab">C · Lasciarlo spento</b><span class="det">tenere il job spento</span><span class="cons">→ le correzioni restano manuali</span></div><button name="azione" value="opzione-C">Scegli C</button></div></div>
+
+<div class="consiglio prosa"><p>Consiglio B: il volume è piccolo e le sue risposte non sono ancora provate</p></div>
+<details class="altra"><summary class="mut">Altra risposta</summary>
+<textarea name="testo" rows="2" maxlength="4000" aria-label="Risposta per Q1" placeholder="Risposta libera, come in chat"></textarea>
+<div class="row"><button name="azione" value="testo">Invia risposta</button></div>
+</details>
+<div class="row chiudi"><span class="sp"></span><button name="azione" value="chiudi">Chiudi senza risposta / non più rilevante</button></div>
+</form>
+
+</details>
+
+</details>
+
+
+<p class="stamp mut">Dati letti il 07/12 15:15:52</p>
+</main>
+</body>
+</html>
+
+
+
+
+
+
+
+
+
+
