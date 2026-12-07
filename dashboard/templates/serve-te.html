@@ -18,11 +18,11 @@
 {{$c := .Card}}
 <details class="box dec" id="{{$c.ID}}">
 <summary>
-<div class="row"><span class="tag">{{$c.Code}}</span>{{with $c.Project}}<span class="tag">{{.}}</span>{{end}}<span class="tag {{if eq $c.Verb "blocked"}}ko{{else}}att{{end}}">{{if eq $c.Verb "blocked"}}blocco{{else}}decisione{{end}}</span>{{if ne $c.Home "principale"}}<span class="tag">{{$c.Home}}</span>{{end}}<span class="sp"></span><span class="mut">{{if $c.Opened.IsZero}}data ignota{{else}}aperta da {{since $c.Opened}}{{end}}{{with $c.Until}} · rimandata al {{.}}{{end}}</span></div>
+<div class="row"><span class="tag">{{$c.Code}}</span>{{with $c.Project}}<span class="tag">{{.}}</span>{{end}}<span class="tag {{if eq $c.Verb "blocked"}}ko{{else}}att{{end}}">{{if eq $c.Verb "blocked"}}blocco{{else}}decisione{{end}}</span>{{if and $c.Decision $c.Decision.Urgent}}<span class="tag ko">urgente</span>{{end}}{{if ne $c.Home "principale"}}<span class="tag">{{$c.Home}}</span>{{end}}<span class="sp"></span><span class="mut">{{if $c.Opened.IsZero}}data ignota{{else}}aperta da {{since $c.Opened}}{{end}}{{with $c.Until}} · rimandata al {{.}}{{end}}</span></div>
 <b>{{$c.Title}}</b>
 </summary>
-<h4>Domanda</h4>
-<div class="prosa">{{prose $c.ShownQuestion}}</div>
+{{with $c.ShownQuestion}}<h4>Domanda</h4>
+<div class="prosa">{{prose .}}</div>{{end}}
 {{with $c.ShownContext}}<h4>Contesto</h4><div class="prosa">{{prose .}}</div>{{end}}
 {{with $c.URLs}}<h4>Collegamenti</h4>{{range .}}<div><a href="{{.}}" target="_blank" rel="noopener">{{.}}</a></div>{{end}}{{end}}
 {{if $c.Hold}}<p class="mut"><a href="{{href $c.Home $c.Task}}">Apri il task {{$c.Task}}</a>{{if $c.Release}} · la risposta toglie l'attesa, il task resta aperto{{else}} · la risposta chiude la domanda{{end}}</p>{{else}}<p class="mut">Lavoratore: {{$c.Task}}</p>{{end}}
@@ -33,7 +33,7 @@
 <form method="post" action="/serve-te/rispondi">
 <input type="hidden" name="csrf" value="{{.Token}}"><input type="hidden" name="id" value="{{$c.ID}}"><input type="hidden" name="versione" value="{{$c.Version}}">
 {{if $c.Options}}<h4>Opzioni</h4>
-<div class="opz">{{range $c.Options}}<div class="op{{if .Recommended}} rec{{end}}"><div class="optxt"><b class="lab">{{.Label}}{{with .Title}} · {{.}}{{end}}</b>{{if .Recommended}}<span class="tag wip">consigliata</span>{{end}}{{with .Detail}}<span class="det">{{.}}</span>{{end}}</div><button{{if .Recommended}} class="pri"{{end}} name="azione" value="opzione-{{.Label}}">Scegli {{.Label}}</button></div>{{end}}</div>
+<div class="opz">{{range $c.Options}}<div class="op{{if .Recommended}} rec{{end}}"><div class="optxt"><b class="lab">{{.Label}}{{with .Title}} · {{.}}{{end}}</b>{{if .Recommended}}<span class="tag wip">consigliata</span>{{end}}{{with .Detail}}<span class="det">{{.}}</span>{{end}}{{with .Consequence}}<span class="cons">→ {{.}}</span>{{end}}</div><button{{if .Recommended}} class="pri"{{end}} name="azione" value="opzione-{{.Label}}">Scegli {{.Label}}</button></div>{{end}}</div>
 {{end}}
 {{with $c.Recommendation}}<div class="consiglio prosa">{{prose .}}</div>{{end}}
 {{if $c.Options}}<details class="altra"><summary class="mut">Altra risposta</summary>{{end}}

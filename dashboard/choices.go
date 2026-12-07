@@ -14,6 +14,7 @@ import (
 type Option struct {
 	Label, Text   string
 	Title, Detail string
+	Consequence   string // a decision card's option only
 	Recommended   bool
 }
 

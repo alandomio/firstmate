@@ -818,6 +818,15 @@ Absent adds no line, so briefs are byte-identical to those generated before this
 A present file that is blank or holds more than one non-blank line is refused rather than ignored.
 It is inherited into secondmate homes (`FM_INHERITABLE_CONFIG` in [`bin/fm-config-inherit-lib.sh`](../bin/fm-config-inherit-lib.sh)), because a secondmate's own crewmates get briefs from the same code.
 
+## Decision card language (config/decision-card-language)
+
+The optional local, gitignored `config/decision-card-language` holds one non-blank line naming the language (e.g. `Italian`) the captain reads decision cards in ([`decision-card.md`](decision-card.md)).
+When it names a language other than English, `bin/fm-decision-card.sh --language` refuses a card whose question, options and reason are clearly English, `bin/fm-captain-hold.sh hold` applies that check to every card it holds, and `bin/fm-brief.sh` asks workers for the language and passes it to the validator command they run.
+The check counts common English and Italian function words, so it catches a card written in English rather than proving the language; technical words and names in English do not trip it.
+Absent checks no language.
+A present file that is blank or holds more than one non-blank line is refused rather than ignored.
+It is inherited into secondmate homes (`FM_INHERITABLE_CONFIG` in [`bin/fm-config-inherit-lib.sh`](../bin/fm-config-inherit-lib.sh)), because a secondmate's cards reach the same captain.
+
 ## Startup memory budget (config/startup-memory-budget)
 
 `config/startup-memory-budget` is the primary-authoritative per-home allowance for the startup prompt-memory surface: `data/captain.md`, `data/captain-shared.md`, and `data/learnings.md` together.

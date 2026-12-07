@@ -20,7 +20,7 @@ Every unresolved question that belongs to the captain and is discovered while pr
 For a Lavish board-backed handoff, pass the reply through `bin/fm-procevent-lavish.sh arm --agent-reply-file` before appending the status; the adapter owns version-specific acceptance ordering.
 Prefer holding the work item the question gates over minting a new row; create a new task only when no work item exists to hold.
 The originating investigation or review is never its own inventory entry, so hold a separate task for the call and pass `--origin <origin-id>` so `complete` can check it.
-Write the hold reason as the decision card below, and keep one held task per genuine gate: a multi-question review is one held task pointing at its report, not a row per question. Represent that task with exactly one board card that consolidates its questions and options; never fan one task id into duplicate same-key cards.
+Hold every call with a strict decision card (below) passed as `--card`, one question per card: a review that leaves several questions holds one task per question, each with its own card and the same `--origin`. Never fan one task id into duplicate same-key cards.
 Register or re-hold through `bin/fm-captain-hold.sh hold`, which is idempotent per task id.
 After inventorying the whole report and review surface, run `bin/fm-captain-hold.sh complete` with every captain-held task id, or with `--none` only when the reviewed surface leaves nothing waiting on the captain.
 A completed investigation and an ended visual review use this same owner and completion command; a visual tool, including Lavish, never owns a parallel completion policy.
@@ -33,7 +33,7 @@ Never close anything the captain owns without recording what he actually said: `
 A merge approval uses that existing release path because approval permits the merge to proceed; cleanup closes the work only after it lands and records what shipped.
 Closing a held row at merge approval instead records completion before landing, so the backlog claims completion before the work actually ships.
 When the answer changes what a task must build, follow `worker-steering`'s mid-task ask rule to preserve the captain's words in the brief and steer the worker.
-When the captain says "later", that is an answer too: re-hold with `bin/fm-captain-hold.sh hold <id> --reason "<reason>" --until <date>` so the item leaves the live Captain's Call and resurfaces on its date, instead of leaving a live-looking card or fabricating a closure.
+When the captain says "later", that is an answer too: re-hold with `bin/fm-captain-hold.sh hold <id> --until <date>`, which keeps the stored card, so the item leaves the live Captain's Call and resurfaces on its date, instead of leaving a live-looking card or fabricating a closure.
 "A keyed answer resolves its matching captain-held task" is one capability with one owner, `bin/fm-captain-hold.sh answers`, and every channel that carries a captain answer feeds it the same task id and answer; a channel never maps keys to tasks, records a decision, or resolves anything itself.
 Chat already feeds it through `bin/fm-send.sh --resolve-key`, and a captured-answer source feeds it once bound with `bin/fm-captain-hold.sh bind <source-id>`; bind before arming the source, and key each structured question by the held task's id.
 An unbound source and a key that names no captain-held task both simply feed nothing: the answer is still captured and firstmate is still woken, and closing falls back to the direct command above.
@@ -59,25 +59,19 @@ The absence of a routed work item is not a divergence and the guard never requir
 ## Decision card
 
 The captain must be able to judge a call from its card alone, without opening the originating work or knowing its internal names.
-This section is the one owner of that shape; every surface that records or presents a captain call - the hold reason, a Bearings Captain's Call entry, a board card, a chat relay - carries the same elements in plain language:
-
-- **What and where** - what is being decided and on which project.
-- **Why now** - why it needs deciding and what happens, or stays stuck, if nobody decides.
-- **Options** - each option with its concrete consequence, not a bare label.
-- **Recommendation** - the option you recommend and the reason.
-- **Link** - the full URL or path of the PR or MR, ticket, or report that holds the detail.
-
-Never show an internal key, task id, finding id, or shorthand such as "D1-D8", "option b", or "hold on X" without saying what it stands for.
-A multi-question card names each question in words and points at the report for the full reasoning rather than listing bare question numbers.
-`hold` preserves parentheses and line breaks in the reason, so write the card naturally rather than compressing it.
-When the full card is long, put it at the top of the linked report and keep a shorter card in the reason that still names every element.
-A terse, cryptic, or truncated reason is a defect to repair: expand it from the linked report or PR and re-hold the task with the full card, which `hold` accepts idempotently.
+Every captain call is a strict decision card: [`docs/decision-card.md`](../../../docs/decision-card.md) owns its fields and limits, and `bin/fm-decision-card.sh validate` checks a card and prints the template.
+A card asks one question, gives 2 to 4 options each with its concrete consequence, names the recommended option with a one-line reason, and links the PR or MR, ticket, or report that holds the detail; there are no free-form options.
+`hold` refuses a call without a valid card, stores the card on the task, and renders it as the hold reason, so the dashboard, Bearings, the board, and a chat relay all show the same fields.
+Write it in the home's card language when `config/decision-card-language` sets one; `hold` refuses a card in clearly English text otherwise.
+Write the card's text in plain language: never show an internal key, task id, finding id, or shorthand such as "D1-D8", "option b", or "hold on X" without saying what it stands for.
+A terse or cryptic card is a defect to repair: rewrite it from the linked report or PR and re-hold the task with the new `--card`, which `hold` accepts idempotently.
+Holds recorded before the card existed stay readable as free text; re-hold one with a card when it next changes.
 
 ## Operating sequence
 
 1. Read the complete investigation result and complete the visual review before declaring either complete.
 2. Inventory only genuine unresolved choices that require the captain, and find the task each one gates.
-3. Hold that task - or create one captain-held task for the review's open questions - with a reason written as the decision card above.
+3. Hold that task - or create one captain-held task per open question of the review - with `--card` naming its decision card.
    When the choice blocks a registered promise with a deadline, also run `bin/fm-promise.sh block <promise> --decision <card title> --task <task>`, and `unblock` it when the answer lands.
 4. Run `complete` with the full captain-held inventory for that review pass.
 5. Relay the choices to the captain as decision cards from Bearings' Captain's Call section under `AGENTS.md` section 9; do not use the word hold in captain chat.

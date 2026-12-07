@@ -65,6 +65,9 @@ Repeat and edge cases:
 - `--until` stores the captain's own deferral date through tasks-axi's date gate.
 - Before the backend hold runs, `--origin` records the origin the call is held for on its own `Captain hold origin:` body line, which `complete` and `verify` check using backend identities rather than alias spellings.
   If that write fails, the backend hold is not attempted.
+- A new hold needs `--card` naming a strict decision card ([`decision-card.md`](decision-card.md)); without one the hold is refused and the template printed.
+  The card is stored as one `Decision card:` body line right after the stamp and origin lines, written before the backend hold and restored if that hold is refused, and its plain-text rendering becomes the reason unless `--reason` is given.
+  A retry of an active hold may omit `--card` and keeps the stored card.
 - The reason may contain parentheses, semicolons, quotes, and line breaks.
   [`bin/fm-hold-reason-lib.sh`](../bin/fm-hold-reason-lib.sh) owns the storage encoding and compatibility rules; [`bin/fm-tasks-axi.sh --help`](../bin/fm-tasks-axi.sh) owns the public read commands and output contract.
 

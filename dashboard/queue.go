@@ -44,10 +44,14 @@ type Ask struct {
 	// ShownQuestion and ShownContext are the texts as the card shows them:
 	// without the options and recommendation, which have their own rows.
 	ShownQuestion, ShownContext string
-	URLs                        []string
-	Opened                      time.Time
-	Until                       string // deferral date still in the future
-	Gone                        bool
+	// Decision is the strict decision card the question carries, if any; its
+	// fields then replace everything parsed from free text.
+	Decision *DecisionCard
+	cardRaw  string
+	URLs     []string
+	Opened   time.Time
+	Until    string // deferral date still in the future
+	Gone     bool
 }
 
 // Hold reports whether the card is a backlog item held for the captain.
@@ -60,7 +64,7 @@ func (c Ask) Release() bool { return c.Hold() && c.Kind != "captain" }
 // Version changes whenever the question does, so an answer typed against an
 // older text is refused.
 func (c Ask) Version() string {
-	sum := sha256.Sum256([]byte(c.ID + "\x00" + c.Verb + "\x00" + c.Question + "\x00" + c.Context))
+	sum := sha256.Sum256([]byte(c.ID + "\x00" + c.Verb + "\x00" + c.Question + "\x00" + c.Context + "\x00" + c.cardRaw))
 	return hex.EncodeToString(sum[:8])
 }
 
@@ -92,7 +96,11 @@ func buildQueue(snap *Snapshot, decisions []Decision, now time.Time) Queue {
 			continue
 		}
 		held[it.Home+"/"+it.ID] = true
-		cards = append(cards, holdCard(it, today))
+		c := holdCard(it, today)
+		if card := holdBodyCard(it.Body); card != nil {
+			c.Decision, c.cardRaw = card, holdCardLine.FindStringSubmatch(it.Body)[1]
+		}
+		cards = append(cards, c)
 	}
 	for _, d := range decisions {
 		if m := relayKey.FindStringSubmatch(d.Key); m != nil && held[d.Task+"/"+m[1]] {
@@ -109,6 +117,9 @@ func buildQueue(snap *Snapshot, decisions []Decision, now time.Time) Queue {
 		if p := repo[d.Home+"/"+d.Task]; p != "" {
 			c.Project = p
 		}
+		if card, raw := statusCard(d.Note, snap.Homes); card != nil {
+			c.Decision, c.cardRaw = card, string(raw)
+		}
 		cards = append(cards, c)
 	}
 	sort.SliceStable(cards, func(i, j int) bool {
@@ -121,7 +132,9 @@ func buildQueue(snap *Snapshot, decisions []Decision, now time.Time) Queue {
 	for _, c := range cards {
 		text := c.Question + "\n" + c.Context
 		c.ShownQuestion, c.ShownContext = c.Question, c.Context
-		if ch := parseChoices(c.Question); ch.Options != nil {
+		if c.Decision != nil {
+			applyCard(&c, c.Decision)
+		} else if ch := parseChoices(c.Question); ch.Options != nil {
 			c.Options, c.Recommendation = ch.Options, ch.Recommendation
 			c.ShownQuestion = strings.TrimSpace(ch.Before + "\n\n" + ch.After)
 		} else if ch := parseChoices(c.Context); ch.Options != nil {
@@ -129,7 +142,7 @@ func buildQueue(snap *Snapshot, decisions []Decision, now time.Time) Queue {
 			c.ShownContext = strings.TrimSpace(ch.Before + "\n\n" + ch.After)
 		}
 		for _, u := range anyURL.FindAllString(text, -1) {
-			if u = strings.TrimRight(u, ".,;:"); !slices.Contains(c.URLs, u) && webURL(u) != "" {
+			if u = strings.TrimRight(u, ".,;:"); c.Decision == nil && !slices.Contains(c.URLs, u) && webURL(u) != "" {
 				c.URLs = append(c.URLs, u)
 			}
 		}

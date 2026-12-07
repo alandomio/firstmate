@@ -1,0 +1,157 @@
+#!/usr/bin/env bash
+# Tests for the strict decision card (docs/decision-card.md): the validator in
+# bin/fm-decision-card.sh, and bin/fm-captain-hold.sh refusing a hold without a
+# valid card and storing the card it accepts.
+set -u
+
+# shellcheck source=tests/lib.sh
+# shellcheck disable=SC1091
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+CARD="$ROOT/bin/fm-decision-card.sh"
+TMP_ROOT=$(fm_test_tmproot fm-decision-card)
+TASKS_AXI_BIN=$(command -v tasks-axi || true)
+
+command -v jq >/dev/null 2>&1 || { echo "skip: jq not found"; exit 0; }
+
+valid_card() {  # <path>
+  cat > "$1" <<'JSON'
+{
+  "format": "fm-decision-card/v1",
+  "code": "Q7",
+  "project": "demo",
+  "question": "Should the nightly job run in production?",
+  "context": "The code is merged but off.\nIf nobody decides it stays off.",
+  "options": [
+    {"id": "A", "label": "Every night", "text": "run it every night and publish", "consequence": "learns alone, may learn mistakes"},
+    {"id": "B", "label": "Collect only", "text": "run it and wait for approval", "consequence": "no risk, costs review time"},
+    {"id": "C", "label": "Leave it off", "text": "keep it off", "consequence": "fixes stay manual"}
+  ],
+  "recommended": "B",
+  "reason": "the volume is small and answers are still unproven",
+  "links": ["https://example.test/mr/707"],
+  "urgent": false
+}
+JSON
+}
+
+test_valid_card_passes_and_renders() {
+  local card="$TMP_ROOT/ok.json" out
+  valid_card "$card"
+  "$CARD" validate "$card" || fail "a valid card was refused"
+  out=$("$CARD" text "$card") || fail "text refused a valid card"
+  case "$out" in
+    *"Should the nightly job run in production?"*"Opzioni:"*"B · Collect only: run it and wait for approval Conseguenza: no risk, costs review time"*"Raccomandazione: B, the volume is small"*"Link: https://example.test/mr/707"*) ;;
+    *) fail "text rendering lost a field: $out" ;;
+  esac
+  out=$("$CARD" compact "$card") || fail "compact refused a valid card"
+  [ "$(printf '%s\n' "$out" | wc -l)" -eq 1 ] || fail "compact is not one line"
+  pass "a valid card validates and renders every field"
+}
+
+test_invalid_cards_name_every_problem() {
+  local out rc=0
+  out=$(printf '%s' '{"format":"x","question":"two\nlines","options":[{"id":"B","label":"","text":"t","consequence":"c"}],"recommended":"Z","links":["ftp://x"],"urgent":"no","free":"text"}' \
+    | "$CARD" validate - 2>&1) || rc=$?
+  [ "$rc" -eq 1 ] || fail "an invalid card exited $rc"
+  for want in "free: unknown field" "project: missing" "context: missing" "reason: missing" \
+    'format: must be "fm-decision-card/v1"' "question: must be one line" "urgent: must be true or false" \
+    "links[0]: must be an http(s) URL" "options: must hold 2 to 4 options" "recommended: must be the id" \
+    '"format": "fm-decision-card/v1"'; do
+    case "$out" in *"$want"*) ;; *) fail "missing problem '$want' in: $out" ;; esac
+  done
+  out=$(printf '%s' '{"format":"fm-decision-card/v1","project":"p","question":"q","context":"c","options":[{"id":"A","label":"a","text":"t","consequence":"c"},{"id":"C","label":"b","text":"t","consequence":"c","note":"x"}],"recommended":"A","reason":"r","links":[],"urgent":true}' \
+    | "$CARD" validate - 2>&1) && fail "an option out of order was accepted"
+  case "$out" in *"options[1].id: must be B"*"options[1].note: unknown field"*|*"options[1].note: unknown field"*"options[1].id: must be B"*) ;;
+    *) fail "option problems not named: $out" ;; esac
+  printf 'not json' | "$CARD" validate - 2>/dev/null && fail "text that is not JSON was accepted"
+  pass "an invalid card is refused with every problem and the template"
+}
+
+test_language_refuses_english_text() {
+  local card="$TMP_ROOT/lang.json" cfg="$TMP_ROOT/lang-config" out
+  cat > "$card" <<'JSON'
+{"format":"fm-decision-card/v1","project":"demo","question":"Should the nightly job run in production?","context":"c","options":[{"id":"A","label":"Every night","text":"run it every night and publish what it learns","consequence":"it may learn the wrong answers"},{"id":"B","label":"Leave it off","text":"keep it off until the review is done","consequence":"fixes stay manual"}],"recommended":"B","reason":"the volume is small and its answers are still unproven","links":[],"urgent":false}
+JSON
+  "$CARD" validate "$card" || fail "a card without a language setting was refused"
+  "$CARD" validate --language English "$card" || fail "an English card was refused for English"
+  out=$("$CARD" validate --language Italian "$card" 2>&1) && fail "an English card passed for Italian"
+  case "$out" in *"language: the question, options and reason must be written in Italian, not English"*) ;;
+    *) fail "the language problem was not named: $out" ;; esac
+  "$CARD" validate --language Italian - <<'JSON' || fail "an Italian card with English technical words was refused"
+{"format":"fm-decision-card/v1","project":"demo","question":"Unire la MR 817 con la coda AI dedicata e un solo worker?","context":"c","options":[{"id":"A","label":"Unire","text":"unire la merge request e fare il deploy su dev","consequence":"la coda parte con un solo worker"},{"id":"B","label":"Aspettare","text":"tenere la MR aperta fino alla prova del capitano","consequence":"il deploy resta fermo"}],"recommended":"A","reason":"la pipeline è verde e il rischio è basso","links":[],"urgent":false}
+JSON
+  mkdir -p "$cfg"
+  [ -z "$("$CARD" language "$cfg")" ] || fail "an absent language file printed a language"
+  printf '  Italian \n\n' > "$cfg/decision-card-language"
+  [ "$("$CARD" language "$cfg")" = Italian ] || fail "the language file was not read"
+  printf 'Italian\nEnglish\n' > "$cfg/decision-card-language"
+  "$CARD" language "$cfg" >/dev/null 2>&1 && fail "a two-language file was accepted"
+  pass "a configured language refuses clearly English captain-facing text"
+}
+
+make_home() {  # <name>
+  local home="$TMP_ROOT/$1" fakebin
+  mkdir -p "$home/data" "$home/state" "$home/config" "$home/projects"
+  fm_test_tasks_toml "$home/.tasks.toml"
+  printf '## In flight\n\n## Queued\n\n## Done\n' > "$home/data/backlog.md"
+  fakebin=$(fm_fakebin "$home")
+  fm_fake_exit0 "$fakebin" tmux treehouse no-mistakes gh gh-axi
+  printf '%s\n' "$home"
+}
+
+hold() {  # <home> <args...>
+  local home=$1
+  shift
+  PATH="$home/fakebin:$PATH" REAL_TASKS_AXI="$TASKS_AXI_BIN" \
+    FM_HOME="$home" FM_STATE_OVERRIDE="$home/state" FM_DATA_OVERRIDE="$home/data" \
+    FM_CONFIG_OVERRIDE="$home/config" "$ROOT/bin/fm-captain-hold.sh" hold "$@"
+}
+
+body_of() {  # <home> <id>
+  (cd "$1" && tasks-axi show "$2" --full) | jq -Rr 'select(startswith("  body: ")) | sub("^  body: "; "") | fromjson'
+}
+
+reason_of() {  # <home> <id>
+  (cd "$1" && tasks-axi show "$2" --full) \
+    | jq -Rr 'select(startswith("  hold_reason: ")) | sub("^  hold_reason: "; "") | fromjson | sub("^fm-hold-v1:"; "") | @base64d'
+}
+
+test_hold_requires_and_stores_a_card() {
+  [ -n "$TASKS_AXI_BIN" ] || { echo "skip: tasks-axi not found"; return 0; }
+  local home out card="$TMP_ROOT/hold.json"
+  home=$(make_home hold)
+  valid_card "$card"
+  out=$(hold "$home" call --title "Nightly job" --reason "free text only" --repo demo 2>&1) \
+    && fail "a hold without a card was accepted: $out"
+  case "$out" in *"needs a strict decision card"*'"format": "fm-decision-card/v1"'*) ;;
+    *) fail "the refusal did not print the template: $out" ;; esac
+  grep -q "call" "$home/data/backlog.md" && grep -q "hold:" "$home/data/backlog.md" \
+    && fail "a refused hold left a held row"
+  printf '{"format":"fm-decision-card/v1"}' > "$TMP_ROOT/bad.json"
+  hold "$home" call --title "Nightly job" --card "$TMP_ROOT/bad.json" >/dev/null 2>&1 \
+    && fail "a hold with an invalid card was accepted"
+  hold "$home" call --title "Nightly job" --card "$card" --repo demo >/dev/null 2>&1 \
+    || fail "a hold with a valid card was refused"
+  out=$(body_of "$home" call)
+  case "$out" in *'Decision card: {"format":"fm-decision-card/v1","code":"Q7"'*) ;;
+    *) fail "the card was not stored in the body: $out" ;; esac
+  out=$(reason_of "$home" call)
+  case "$out" in "Should the nightly job run in production?"*"Opzioni:"*"Collect only"*) ;; *) fail "the reason is not the card's text: $out" ;; esac
+  # A still-held task may be re-held without the card: it keeps the stored one.
+  hold "$home" call --until 2099-01-01 >/dev/null 2>&1 || fail "re-holding a carded hold without --card was refused"
+  out=$(body_of "$home" call)
+  [ "$(printf '%s\n' "$out" | grep -c '^Decision card: ')" -eq 1 ] || fail "re-hold duplicated the card: $out"
+  # The home's card language applies to every hold.
+  printf 'Italian\n' > "$home/config/decision-card-language"
+  out=$(hold "$home" english --title "English call" --card "$TMP_ROOT/lang.json" 2>&1) \
+    && fail "a hold with an English card was accepted in an Italian home: $out"
+  case "$out" in *"must be written in Italian"*) ;; *) fail "the hold did not name the language problem: $out" ;; esac
+  rm -f "$home/config/decision-card-language"
+  pass "a hold needs a valid card, stores it in the body, and keeps it on re-hold"
+}
+
+test_valid_card_passes_and_renders
+test_invalid_cards_name_every_problem
+test_language_refuses_english_text
+test_hold_requires_and_stores_a_card
