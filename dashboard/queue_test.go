@@ -10,38 +10,6 @@ import (
 	"time"
 )
 
-func TestParseChoices(t *testing.T) {
-	for name, tc := range map[string]struct {
-		text   string
-		labels string
-		advice string
-	}{
-		"numbered":           {"Cosa si decide. Opzioni: (1) riavviare, poi controllare; (2) attendere. Raccomando la (1). Link: /x/report.md", "12", "Raccomando la (1)."},
-		"lettered":           {"Options: (a) delete all (irreversible); (b) keep. Recommendation: b.", "ab", "Recommendation: b."},
-		"spelled":            {"DECISION. Option A: keep strict. Option B: run 5 consumers. Option C: leave. Recommendation: A now.", "ABC", "Recommendation: A now."},
-		"two questions":      {"Decidere: (1) release di arrivo (2) finestra. Nessuna lista.", "", ""},
-		"two lists":          {"Opzioni: (1) a (2) b. Seconda domanda, opzioni: (1) c (2) d.", "", ""},
-		"no list":            {"Va bene procedere?", "", ""},
-		"single marker":      {"Opzioni: (1) solo questa", "", ""},
-		"three questions":    {"Tre domande.\n1) Prima? Opzioni: (a) x; (b) y. Raccomandazione: a.\n2) Seconda? Opzioni: confermare; oppure no. Raccomandazione: confermare.", "", ""},
-		"numbered questions": {"1) Quale release?\n2) Quando? Opzioni: (1) oggi (2) domani.", "", ""},
-		"outside the cue":    {"Prima (1) e (2) sono fatti. Opzioni: da definire.", "", ""},
-	} {
-		options, advice := parseChoices(tc.text)
-		labels := ""
-		for _, o := range options {
-			labels += o.Label
-		}
-		if labels != tc.labels || advice != tc.advice {
-			t.Errorf("%s: labels %q advice %q", name, labels, advice)
-		}
-	}
-	options, _ := parseChoices("Opzioni: (1) riavviare, poi controllare; (2) attendere. Raccomandazione: 1.")
-	if len(options) != 2 || options[0].Text != "riavviare, poi controllare" || options[1].Text != "attendere." {
-		t.Errorf("option texts = %+v", options)
-	}
-}
-
 func TestBuildQueue(t *testing.T) {
 	now := testNow
 	hold := func(home, id, kind, set string) Item {

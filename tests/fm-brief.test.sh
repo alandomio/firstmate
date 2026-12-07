@@ -1812,11 +1812,11 @@ test_pr_description_rule_present() {
 }
 
 # The captain (2026-09-25) could not judge Captain's Call entries built from
-# cryptic needs-decision lines, so every scaffold asks the worker for the
-# decision-card elements captain-hold-lifecycle owns, with a link noun that
-# follows the project's forge.
+# cryptic needs-decision lines, so every scaffold asks the worker for a strict
+# decision card file (docs/decision-card.md), with a link noun that follows the
+# project's forge, and a needs-decision line that points at the card.
 test_needs_decision_asks_for_decision_card() {
-  local home brief id elements="what is being decided and on which project, why it matters and what happens if nobody decides, each option with its concrete consequence, your recommendation and why, and the full link to the"
+  local home brief id elements="one question in one sentence, short context with why it matters and what happens if nobody decides, 2 to 4 options A-D each with a label, its text and its concrete consequence, the recommended option with a one-line reason, and the full links to the"
   home="$TMP_ROOT/decision-card-home"
   mkdir -p "$home/data"
   write_project_clone "$home" card-gh https://github.com/acme/card-gh.git
@@ -1829,25 +1829,38 @@ test_needs_decision_asks_for_decision_card() {
       FM_HOME="$home" "$ROOT/bin/fm-brief.sh" "$id" card-gl --scout >/dev/null 2>&1
     fi
     brief="$home/data/$id/brief.md"
-    assert_grep "   append \`needs-decision [at=<epoch>]: {decision card}\` and stop." "$brief" \
-      "$id: rule 6 did not name the decision card as the needs-decision payload"
-    assert_grep "   Write a needs-decision line as a self-contained decision card firstmate can relay to the captain as is: $elements" "$brief" \
-      "$id: rule 6 did not ask for every decision-card element on its own indented line"
-    assert_grep '   Spell out every internal id, finding key, or shorthand such as "D3" or "option b".' "$brief" \
+    assert_grep "   append \`needs-decision [at=<epoch>] [key=<key>]: card=<file> {question}\` and stop." "$brief" \
+      "$id: rule 6 did not name the card file as the needs-decision payload"
+    assert_grep "   Write every captain decision as a strict decision card ($ROOT/docs/decision-card.md): $elements" "$brief" \
+      "$id: rule 6 did not ask for every decision-card field on its own indented line"
+    assert_grep "   Save the card as JSON at \`$home/data/$id/decisions/<key>.json\`, check it with \`$ROOT/bin/fm-decision-card.sh validate <file>\`" "$brief" \
+      "$id: rule 6 did not name the card file and its validator"
+    assert_grep '   Spell out every internal id, finding key, or shorthand such as "D3" or "option b" inside the card.' "$brief" \
       "$id: rule 6 did not forbid unexplained internal keys"
     assert_no_grep "summary of options" "$brief" "$id: rule 6 still asks only for a summary of options"
   done
-  assert_grep "full link to the pull request, ticket, or report." "$home/data/card-ship/brief.md" \
+  assert_grep "full links to the pull request, ticket, or report." "$home/data/card-ship/brief.md" \
     "github ship brief did not use pull request as the decision-card link noun"
-  assert_grep "full link to the merge request, ticket, or report." "$home/data/card-scout/brief.md" \
+  assert_grep "full links to the merge request, ticket, or report." "$home/data/card-scout/brief.md" \
     "gitlab scout brief did not use merge request as the decision-card link noun"
 
   FM_HOME="$home" FM_SECONDMATE_CHARTER='sample domain' \
     "$ROOT/bin/fm-brief.sh" card-mate --secondmate --no-projects >/dev/null 2>&1
   brief="$home/data/card-mate/brief.md"
-  grep -qx "Write a needs-decision line as a self-contained decision card firstmate can relay to the captain as is: $elements pull or merge request, ticket, or report." "$brief" \
-    || fail "secondmate charter did not ask for the decision-card elements on their own line"
-  pass "fm-brief.sh: ship, scout, and secondmate scaffolds ask for self-contained decision cards"
+  grep -qF "Write every captain decision as a strict decision card ($ROOT/docs/decision-card.md): $elements pull or merge request, ticket, or report." "$brief" \
+    || fail "secondmate charter did not ask for the decision-card fields on their own line"
+  grep -qF "Save the card as JSON at \`your home's absolute data/decisions/<key>.json\`" "$brief" \
+    || fail "secondmate charter did not name where its cards go"
+  mkdir -p "$home/config"
+  printf 'Italian\n' > "$home/config/decision-card-language"
+  FM_HOME="$home" "$ROOT/bin/fm-brief.sh" card-lang card-gh --mode no-mistakes >/dev/null 2>&1
+  brief="$home/data/card-lang/brief.md"
+  assert_grep "check it with \`$ROOT/bin/fm-decision-card.sh validate --language 'Italian' <file>\`" "$brief" \
+    "a home with a card language did not pass it to the validator"
+  assert_grep 'Write the question, the options and the reason in Italian.' "$brief" \
+    "a home with a card language did not ask for it"
+  rm -f "$home/config/decision-card-language"
+  pass "fm-brief.sh: ship, scout, and secondmate scaffolds ask for strict decision card files"
 }
 
 # The captain's instruction (2026-09-01) requires workers to ground themselves

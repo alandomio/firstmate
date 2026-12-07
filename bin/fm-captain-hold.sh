@@ -20,7 +20,7 @@
 # and secondmate-home ownership aligned with the work that discovered the call.
 #
 # Usage:
-#   fm-captain-hold.sh hold <task-id> --reason <reason> \
+#   fm-captain-hold.sh hold <task-id> --card <card.json> [--reason <reason>] \
 #     [--title <title>] [--repo <repo>] [--origin <origin-id>] [--until YYYY-MM-DD]
 #   fm-captain-hold.sh answer <task-id> --decision-file <path> [--release]
 #   fm-captain-hold.sh answers [<legacy-origin> | --any-origin] --source <provenance>   (keyed answers on stdin)
@@ -55,9 +55,17 @@
 # readers decode them (bin/fm-hold-reason-lib.sh owns the encoding).
 # `--until` records the captain's own deferral date through `tasks-axi hold
 # --until`, so a "revisit later" answer is stored as a date instead of a live
-# card. The --reason is the decision card the policy skill owns - what is
-# decided on which project, why now, options with consequences, the
-# recommendation, and the link.
+# card.
+# Every hold carries a strict decision card (docs/decision-card.md owns the
+# format; bin/fm-decision-card.sh validates it): `--card` names the card file,
+# a hold without a valid card is refused with the problems and the template on
+# stderr, and the card is stored as one `Decision card: <json>` line in the
+# task body, which the dashboard renders field by field. Re-holding a task that
+# is still captain-held may omit `--card` to keep its stored card (a "later"
+# deferral); one held before cards existed keeps its reason instead, or takes
+# a new `--reason`. The hold reason defaults to the card's plain-text rendering, so
+# readers that show only the reason still see the whole card; `--reason`
+# replaces that rendering with a shorter text and never replaces the card.
 #
 # `answer` records the captain's exact words and resolves the call in the same
 # act. It requires a non-empty captain decision file of at most 8192 bytes and
@@ -855,6 +863,37 @@ write_hold_origin() {  # <task-id> <shown-body> <origin-or-empty>
   rm -f -- "$tmp"
 }
 
+# The decision card a hold carries lives in the held task's body on one
+# `Decision card: <json>` line right under the hold header (stamp and origin),
+# so a reader takes the newest card without parsing the reason.
+body_hold_card() {  # <decoded-task-body>
+  printf '%s\n' "$1" | sed -n 's/^Decision card: \({.*}\)$/\1/p' | head -1
+}
+
+write_hold_card() {  # <task-id> <shown-body> <compact-card-json-or-empty>
+  local id=$1 body=$2 card=$3 head rest new_body tmp
+  body=$(decode_shown_value "$body") \
+    || fail "could not decode the existing body for $id"
+  [ "$(body_hold_card "$body")" != "$card" ] || return 0
+  head=$(printf '%s\n' "$body" | awk 'NR == 1 || (NR == 2 && /^Captain hold origin: /)')
+  rest=$(printf '%s\n' "$body" | awk 'NR == 1 || (NR == 2 && /^Captain hold origin: /) { next } !/^Decision card: / { print }' \
+    | awk 'NF || started { started = 1; print }')
+  new_body=$head
+  [ -z "$card" ] || new_body=$(printf '%s\nDecision card: %s' "$new_body" "$card")
+  [ -z "$rest" ] || new_body=$(printf '%s\n\n%s' "$new_body" "$rest")
+  tmp=$(umask 077; mktemp "${TMPDIR:-/tmp}/fm-captain-hold-card.XXXXXX") \
+    || fail "cannot stage the decision card"
+  if ! printf '%s\n' "$new_body" > "$tmp"; then
+    rm -f -- "$tmp"
+    fail "cannot stage the decision card for $id"
+  fi
+  if ! tasks_axi update "$id" --body-file "$tmp" >/dev/null; then
+    rm -f -- "$tmp"
+    fail "could not record the decision card on $id"
+  fi
+  rm -f -- "$tmp"
+}
+
 refuse_self_inventory() {
   local origin=$1 entry=$2 meta="$STATE/$1.meta"
   if list_has_key "$(meta_value "$meta" decision_keys)" "$entry"; then
@@ -908,12 +947,15 @@ verify_entry_durable() {  # <origin-or-empty> <entry>; prints "<id> <how> <origi
 command_hold() {
   local id=${1:-} title='' reason='' repo='' origin='' until='' show state existing_title body='' hold_kind hold_set occurrence
   local existing_hold_kind='' existing_held='' preserve_hold_set=0 stored_reason previous_origin='' hold_status=0
+  local card='' card_json='' previous_card='' reason_given='' card_language='' task_missing=0
+
   [ "$#" -ge 1 ] || { usage >&2; exit 2; }
   shift
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --title) shift; title=${1:-} ;;
-      --reason) shift; reason=${1:-} ;;
+      --reason) shift; reason=${1:-}; reason_given=1 ;;
+      --card) shift; card=${1:-} ;;
       --repo) shift; repo=${1:-} ;;
       --origin) shift; origin=${1:-} ;;
       --until) shift; until=${1:-} ;;
@@ -922,9 +964,17 @@ command_hold() {
     shift
   done
   validate_slug task-id "$id"
-  [ -n "$reason" ] || fail "reason must not be empty"
-  # bin/fm-hold-reason-lib.sh owns the storage constraint and reversible encoding.
-  stored_reason=$(fm_hold_reason_encode "$reason") || fail "could not encode the hold reason"
+  if [ -n "$reason_given" ] && [ -z "$reason" ]; then
+    fail "an explicit --reason must not be empty; omit it to show the card's text"
+  fi
+  if [ -n "$card" ] || [ -z "$reason" ]; then
+    card_language=$("$SCRIPT_DIR/fm-decision-card.sh" language "${FM_CONFIG_OVERRIDE:-$FM_HOME/config}") \
+      || fail "task $id was not held: config/decision-card-language is unreadable (problem above)"
+  fi
+  if [ -n "$card" ]; then
+    card_json=$("$SCRIPT_DIR/fm-decision-card.sh" compact ${card_language:+--language "$card_language"} "$card") \
+      || fail "task $id was not held: the decision card $card is not a valid v1 card (problems above)"
+  fi
   if [ -n "$origin" ]; then
     validate_slug origin-id "$origin"
   fi
@@ -951,6 +1001,10 @@ command_hold() {
     if [ "$existing_hold_kind" = captain ] && [ "$existing_held" = yes ]; then
       preserve_hold_set=1
     fi
+    previous_card=$(body_hold_card "$(show_field_value "$show" body)")
+    if [ -z "$card_json" ] && [ "$preserve_hold_set" = 1 ]; then
+      card_json=$previous_card
+    fi
     if [ -n "$title" ]; then
       existing_title=$(show_field_value "$show" title)
       [ "$existing_title" = "$title" ] || fail "existing task $id has a different title"
@@ -966,6 +1020,27 @@ command_hold() {
     [ -n "$repo" ] || repo=firstmate
     validate_one_line repo "$repo"
     [ -z "$origin" ] || body=$(printf 'Origin: %s' "$origin")
+    task_missing=1
+  fi
+  if [ -z "$card_json" ] && [ "$preserve_hold_set" = 1 ]; then
+    if [ -z "$reason" ]; then
+      reason=$(printf 'task:\n  hold_reason: %s\n' "$(show_field "$show" hold_reason)" \
+        | fm_hold_reason_decode_stream | sed -n 's/^  hold_reason: //p')
+      reason=$(decode_shown_value "$reason") || fail "could not decode the hold reason of $id"
+      [ "$reason" != '-' ] || reason=''
+    fi
+    [ -n "$reason" ] || fail "task $id has neither a decision card nor a hold reason to keep; pass --card <file>"
+  elif [ -z "$card_json" ]; then
+    {
+      printf 'error: task %s was not held: a captain hold needs a strict decision card; write it to a file and pass --card <file>\n\n' "$id"
+      "$SCRIPT_DIR/fm-decision-card.sh" template
+    } >&2
+    exit 1
+  elif [ -z "$reason" ]; then
+    reason=$(printf '%s' "$card_json" | "$SCRIPT_DIR/fm-decision-card.sh" text ${card_language:+--language "$card_language"} -) \
+      || fail "could not render the decision card of $id"
+  fi
+  if [ "$task_missing" = 1 ]; then
     # tasks-axi add never passes --due. Beads due.required would refuse this
     # create, and captain holds have no due semantics, so waive it for this
     # call only. --kind captain stays metadata; Beads native type is task.
@@ -977,6 +1052,8 @@ command_hold() {
         || fail "could not create task $id"
     fi
   fi
+  # bin/fm-hold-reason-lib.sh owns the storage constraint and reversible encoding.
+  stored_reason=$(fm_hold_reason_encode "$reason") || fail "could not encode the hold reason"
   # Publish the timestamp before the captain-hold annotation. A concurrent
   # snapshot may see the harmless stamp by itself, but can never see a newly
   # held task without the timestamp that defines this hold lifecycle's age.
@@ -990,6 +1067,8 @@ command_hold() {
     previous_origin=$(body_hold_origin "$(show_field_value "$show" body)")
     write_hold_origin "$id" "$(show_field "$show" body)" "$origin" || exit $?
   fi
+  task_show_or_fail "$id" "task $id disappeared while recording its hold origin"
+  write_hold_card "$id" "$(show_field "$show" body)" "$card_json" || exit $?
   if [ -n "$until" ]; then
     tasks_axi hold "$id" --reason "$stored_reason" --kind captain --until "$until" >/dev/null \
       || hold_status=$?
@@ -1000,7 +1079,10 @@ command_hold() {
   if [ "$hold_status" -ne 0 ]; then
     # A refused re-hold must not associate the previous hold or answer with a
     # new origin. Restore the old line verbatim, without resolving it again.
+    task_show_or_fail "$id" "task $id disappeared while undoing its refused hold"
+    write_hold_card "$id" "$(show_field "$show" body)" "$previous_card" || exit $?
     if [ -n "$origin" ]; then
+      task_show_or_fail "$id" "task $id disappeared while undoing its refused hold"
       write_hold_origin "$id" "$(show_field "$show" body)" "$previous_origin" || exit $?
     fi
     fail "could not hold task $id for the captain"

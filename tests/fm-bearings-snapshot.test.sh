@@ -223,6 +223,10 @@ run() {  # <home> <fakebin> <args...>
 run_captain() {  # <home> <fakebin> <command args...>
   local home=$1 fakebin=$2
   shift 2
+  # Every hold needs a strict decision card; fixtures share one.
+  if [ "${1:-}" = hold ] && ! printf '%s\n' "$@" | grep -qx -- --card; then
+    set -- "$@" --card "$(fm_test_decision_card)"
+  fi
   PATH="$fakebin:$PATH" REAL_TASKS_AXI="$TASKS_AXI_BIN" FM_ROOT_OVERRIDE="$ROOT" \
     FM_HOME="$home" FM_STATE_OVERRIDE="$home/state" FM_DATA_OVERRIDE="$home/data" \
     FM_CONFIG_OVERRIDE="$home/config" "$ROOT/bin/fm-captain-hold.sh" "$@"

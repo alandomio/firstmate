@@ -554,6 +554,7 @@ func (s *Server) funcs() template.FuncMap {
 			return "/task/" + url.PathEscape(home) + "/" + url.PathEscape(id)
 		},
 		"webURL":  webURL,
+		"prose":   prose,
 		"card":    func(c Ask, v queueView) cardArgs { return cardArgs{c, v.Token, v.Sending[c.ID].Running} },
 		"ciURL":   ciURL,
 		"mrLabel": mrLabel,

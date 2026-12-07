@@ -126,6 +126,10 @@ run_procevent() {  # <home> <command args...>
 run_decisions() {  # <home> <command args...>
   local home=$1
   shift
+  # Every hold needs a strict decision card; fixtures share one.
+  if [ "${1:-}" = hold ] && ! printf '%s\n' "$@" | grep -qx -- --card; then
+    set -- "$@" --card "$(fm_test_decision_card)"
+  fi
   PATH="$home/fakebin:$PATH" FM_HOME="$home" \
     FM_STATE_OVERRIDE="$home/state" FM_DATA_OVERRIDE="$home/data" \
     "$ROOT/bin/fm-decision-hold.sh" "$@"

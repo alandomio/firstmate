@@ -174,10 +174,18 @@ func TestServeTePage(t *testing.T) {
 	f := newAnswerFixture(t)
 	body := f.page(t)
 	for _, want := range []string{"Serve te · 4", "riavviare", "Scegli 1", "Raccomandazione: 1.", f.server.token,
-		`action="/serve-te/rispondi"`, "Chiudi senza risposta", "Il lavoratore di questa domanda non c'è più"} {
+		`action="/serve-te/rispondi"`, "Chiudi senza risposta", "Il lavoratore di questa domanda non c'è più",
+		// The recommended option is marked and its button is the primary one;
+		// free text stays available, folded, beside the options.
+		`<div class="op rec"><div class="optxt"><b class="lab">1 · riavviare</b><span class="tag wip">consigliata</span></div><button class="pri" name="azione" value="opzione-1">Scegli 1</button>`,
+		`<details class="altra"><summary class="mut">Altra risposta</summary>`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("missing %q", want)
 		}
+	}
+	// The options are not repeated in the question text: once per card.
+	if strings.Count(body, "attendere") != 2 {
+		t.Errorf("option text shown %d times", strings.Count(body, "attendere"))
 	}
 }
 

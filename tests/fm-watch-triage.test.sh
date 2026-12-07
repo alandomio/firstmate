@@ -4261,6 +4261,10 @@ hold_key() {
 run_hold() {  # <dir> <args...>
   local dir=$1
   shift
+  # Every hold needs a strict decision card; fixtures share one.
+  if [ "${1:-}" = hold ] && ! printf '%s\n' "$@" | grep -qx -- --card; then
+    set -- "$@" --card "$(fm_test_decision_card)"
+  fi
   FM_HOME="$dir" FM_STATE_OVERRIDE="$dir/state" FM_DATA_OVERRIDE="$dir/data" \
     FM_CONFIG_OVERRIDE="$dir/config" "$ROOT/bin/fm-captain-hold.sh" "$@" >/dev/null 2>&1
 }

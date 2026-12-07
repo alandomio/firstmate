@@ -84,6 +84,20 @@ done_keep = 10
 TOML
 }
 
+# A valid strict decision card (docs/decision-card.md) for fixtures that hold a
+# task for the captain, which bin/fm-captain-hold.sh refuses without one. Prints
+# the path of a card written once per test process; the cleanup trap removes it.
+fm_test_decision_card() {
+  local card="$FM_TEST_TMPDIR/.fm-test-decision-card.$$.json"
+  if [ ! -f "$card" ]; then
+    cat > "$card" <<'JSON' || return 1
+{"format":"fm-decision-card/v1","project":"sample","question":"Which way should the sample work go?","context":"The sample work waits on this choice.","options":[{"id":"A","label":"Go ahead","text":"proceed as planned","consequence":"the work resumes"},{"id":"B","label":"Wait","text":"keep it parked","consequence":"nothing changes"}],"recommended":"A","reason":"nothing argues for waiting","links":[],"urgent":false}
+JSON
+    printf '%s\n' "$card" >> "$FM_TEST_CLEANUP_REGISTRY"
+  fi
+  printf '%s\n' "$card"
+}
+
 # Resolve the repo root from this library's own location. Consumed by sourcing
 # test files, not by this library, so it reads as "unused" here.
 # shellcheck disable=SC2034

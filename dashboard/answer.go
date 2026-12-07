@@ -161,6 +161,10 @@ func answerText(r *http.Request, c Ask) (string, error) {
 		if !ok || i < 0 {
 			return "", errors.New("scelta non riconosciuta")
 		}
+		if c.Decision != nil {
+			// A card's option is named by its id and label.
+			return "opzione " + label + " · " + c.Options[i].Title, nil
+		}
 		text := "opzione " + label + ": " + excerpt(c.Options[i].Text, 1500)
 		return text, nil
 	}
