@@ -76,9 +76,12 @@
 # is, keeps its line in the block if it stood there, leaves the record's value for
 # it, and reports it as kept. Every other field follows Jira. A kept field equal
 # to Jira again follows Jira from then on. Priority, repo, and holds are never written. Only a live apply writes the
-# record; a missing one takes each item's block and title as what was last
-# written, so the quoted text edited before it existed goes back to Jira's; an
-# unreadable one is refused.
+# record. With no record for an item that already has a block (a missing
+# synced.json: the first apply after the upgrade, or a deleted record) every field that differs from Jira is
+# kept and reported as kept, so no edit is lost; a line a dashboard save moved out
+# unchanged whose Jira value changed is kept too and shows in that list, to review
+# once. Its record takes Jira's value, so from the next run it follows Jira again
+# once Jira matches it. An unreadable record is refused.
 #
 # Write guarantees: every tasks-axi write runs on a private copy, which is then
 # checked (no item lost or added beyond the plan, every planned body exact,

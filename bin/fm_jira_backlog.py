@@ -216,17 +216,6 @@ def local_fields(item):
     return values, carry
 
 
-def block_fields(block):
-    """The tracked fields a block written before synced.json existed holds."""
-    inner = block.split("\n")[1:-1] if block else []
-    values = dict({f: "" for f in KEYS}, text=block_text(inner))
-    for line in inner:
-        m = KEY_LINE.match(line)
-        if m and m.group(1).lower() in values:
-            values[m.group(1).lower()] = field_value(m.group(1).lower(), m.group(2))
-    return values
-
-
 # ----------------------------------------------------------------- export --
 
 def adf_text(node):
@@ -395,13 +384,18 @@ def render_block(issue, parent_id, carry=None, cleared=()):
 def reconcile(item, issue, parent_id, base):
     """The item's notes and block, the fields kept as edited here, and the record
     of what the sync wrote. A field is kept when the item no longer holds what the
-    sync last wrote (base) and differs from Jira too. A key line outside the block
-    holding what the sync last wrote or what Jira holds was moved out unchanged
-    (a dashboard save does that) and is dropped from the notes."""
+    sync last wrote (base) and differs from Jira too; with no record (base None)
+    every field that differs from Jira is kept, and its record is Jira's value so it
+    stays kept until Jira matches it. A key line outside the block holding what the
+    sync last wrote or what Jira holds was moved out unchanged (a dashboard save
+    does that) and is dropped from the notes."""
     values, lines = local_fields(item)
     jira = jira_fields(issue, parent_id)
-    carry = {f: lines[f] for f in TRACKED if values[f] != base.get(f, "") and values[f] != jira[f]}
-    record = {f: base.get(f, "") if f in carry else jira[f] for f in TRACKED}
+    first = base is None
+    base = {} if first else base
+    carry = {f: lines[f] for f in TRACKED
+             if values[f] != jira[f] and (first or values[f] != base.get(f, ""))}
+    record = {f: base.get(f, jira[f]) if f in carry else jira[f] for f in TRACKED}
     notes, cleared = [], set()
     for line in split_block(item)[0].split("\n"):
         m = KEY_LINE.match(line)
@@ -528,7 +522,10 @@ def build_plan(items, archive_ids, issues, config, synced=None):
                 plan["attention"].append(f"{item.id}: {key} assente dall'export")
             continue
         old_notes, _, old_block = split_block(item)
-        base = synced.get(key) or dict(block_fields(old_block), title=title_of(item))
+        base = synced.get(key)
+        if base is None and old_block is None:
+            # Never synced: nothing was written yet, so the item's title is the base.
+            base = dict({f: "" for f in TRACKED}, title=title_of(item))
         notes, block, kept, record = reconcile(item, issue, parent_for(item.id, issue["parent"]),
                                                base)
         change = {"key": key, "id": item.id}
@@ -536,9 +533,9 @@ def build_plan(items, archive_ids, issues, config, synced=None):
             change["body"] = join_body(notes, block)
         if item.id == key:
             title = title_of(item)
-            if title != base.get("title", title) and title != issue["summary"]:
+            if title != issue["summary"] and (base is None or title != base.get("title", title)):
                 kept = sorted(kept + ["title"])
-                record["title"] = base["title"]
+                record["title"] = (base or {}).get("title", issue["summary"])
             else:
                 record["title"] = issue["summary"]
                 if title != issue["summary"]:
@@ -777,7 +774,7 @@ def read_synced(home):
             synced = json.load(f)
     except (OSError, ValueError) as e:
         raise Fail(f"{home.synced} is unreadable ({e}); restore it, or delete it so that "
-                   "the next apply takes each item's block as what the sync last wrote")
+                   "the next apply keeps every field that differs from Jira")
     if not isinstance(synced, dict) or not all(isinstance(v, dict) for v in synced.values()):
         raise Fail(f"{home.synced} must map Jira keys to objects")
     return synced
