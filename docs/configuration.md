@@ -455,7 +455,7 @@ A secondmate backlog keeps its own slug ids and names the key in the item body w
 
 Until the Jira exit, Jira alone issues these keys, so an item takes one only when that ticket exists.
 After the exit, only the main home mints new `GOP`, `IN`, and `SW` keys, continuing each prefix's numbering: one above the highest in the main home's backlog and archive.
-While Jira stays live, a home that opts in with `config/jira-backlog.json` imports its open tickets and epics as such items and keeps them aligned with Jira every night, one way; `bin/fm-jira-backlog.sh`'s header owns the file, the commands, the item body block it rewrites, and its write guarantees.
+While Jira stays live, a home that opts in with `config/jira-backlog.json` imports its open tickets and epics as such items and keeps them aligned with Jira every night, one way, never overwriting a field edited here from the dashboard or by hand; `bin/fm-jira-backlog.sh`'s header owns the file, the commands, the item body block it rewrites, how it recognizes an edited field, and its write guarantees.
 Adding an id that the live backlog already holds changes nothing and exits 0, so `already: true` in the result means the number was taken and no new item was created.
 That check does not read `data/done-archive.md`: adding an id that exists only there creates a second item with the same id, so check the archive before adding a Jira-keyed item.
 
@@ -672,7 +672,7 @@ An existing ledger is left untouched while recording is disabled.
 
 The optional local, gitignored `config/jira-backlog.json` opts this home into a one-way Jira -> backlog alignment keyed on the Jira key, so the dashboard plan carries Jira epics, parents, and due dates while Jira stays the everyday tracker.
 A registered `check` asks firstmate once a day to export the tickets through its tracker connector, applies each new complete export in the background, and prints one summary line only when something changed or failed.
-Jira fields live in one block at the end of each item body; notes, holds, and state firstmate keeps are never rewritten.
+Jira fields live in one block at the end of each item body; notes, holds, and state firstmate keeps are never rewritten, and a field edited here (labels, parent, target, the quoted Jira text, a title) is kept instead of following Jira.
 When it is absent, nothing is asked or written.
 `bin/fm-jira-backlog.sh`'s header owns the file's fields, the commands, the export format, the check registration, and the write guarantees.
 

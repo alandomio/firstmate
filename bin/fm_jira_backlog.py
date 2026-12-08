@@ -34,6 +34,8 @@ HOLD_SEGMENT = re.compile(r"\(hold: [^)]*\)")
 BLOCK_START = re.compile(r"^jira-sync: ([A-Z][A-Z0-9]*-[0-9]+) · ")
 BLOCK_END = "jira-sync: fine {}"
 KEY_ID = re.compile(r"^[A-Z][A-Z0-9]*-[0-9]+$")
+KEY_LINE = re.compile(r"^(parent|target|commitment|labels)[ \t]*:(.*)$", re.IGNORECASE)
+TRACKED = ("parent", "target", "labels", "text")
 
 
 class Fail(Exception):
@@ -50,6 +52,7 @@ class Home:
         self.config_path = os.path.join(config_dir, "jira-backlog.json")
         self.dir = os.path.join(self.data, "jira-backlog")
         self.exports = os.path.join(self.dir, "exports")
+        self.synced = os.path.join(self.dir, "synced.json")
         self.backlog = os.path.join(self.data, "backlog.md")
         self.archive = os.path.join(self.data, "done-archive.md")
 
@@ -155,6 +158,72 @@ def split_block(item):
         raise Fail(f"backlog item {item.id}: more than one jira-sync block")
     notes = "\n".join(lines[:start] + lines[end + 1:]).strip()
     return notes, key, "\n".join(lines[start:end + 1])
+
+
+def block_span(lines):
+    """(start, end) line indexes of the jira-sync block in body lines, or None."""
+    start = next((i for i, line in enumerate(lines) if BLOCK_START.match(line)), None)
+    if start is None:
+        return None
+    end_line = BLOCK_END.format(BLOCK_START.match(lines[start]).group(1))
+    end = next((i for i in range(start + 1, len(lines)) if lines[i] == end_line), None)
+    return None if end is None else (start, end)
+
+
+def field_value(name, value):
+    """A key line value as compared against what the sync wrote."""
+    value = value.strip()
+    if name == "parent":
+        return value.strip("`")
+    if name == "labels":
+        labels = []
+        for label in value.split(","):
+            label = label.strip()
+            if label and label not in labels:
+                labels.append(label)
+        return ", ".join(labels)
+    return value
+
+
+def block_text(lines):
+    """The Jira text of a block's inner lines: every line that is not a key line."""
+    return "\n".join(line for line in lines if not KEY_LINE.match(line))
+
+
+def local_fields(item):
+    """What the item holds now for each tracked field, and the lines inside its
+    block that carry it (the effective key line, or the block's Jira text)."""
+    lines = item.body.split("\n") if item.body else []
+    span = block_span(lines)
+    values = {"parent": "", "target": "", "labels": "", "text": ""}
+    carry = {"parent": [], "target": [], "labels": [], "text": []}
+    last = {}
+    for i, line in enumerate(lines):
+        m = KEY_LINE.match(line)
+        if m:
+            last[m.group(1).lower()] = i
+    for name in ("parent", "target", "labels"):
+        if name in last:
+            i = last[name]
+            values[name] = field_value(name, KEY_LINE.match(lines[i]).group(2))
+            if span and span[0] < i < span[1]:
+                carry[name] = [lines[i]]
+    if span:
+        inner = lines[span[0] + 1:span[1]]
+        values["text"] = block_text(inner)
+        carry["text"] = [line for line in inner if not KEY_LINE.match(line)]
+    return values, carry
+
+
+def block_fields(block):
+    """The tracked fields a block written before synced.json existed holds."""
+    inner = block.split("\n")[1:-1] if block else []
+    values = {"parent": "", "target": "", "labels": "", "text": block_text(inner)}
+    for line in inner:
+        m = KEY_LINE.match(line)
+        if m and m.group(1).lower() in values:
+            values[m.group(1).lower()] = field_value(m.group(1).lower(), m.group(2))
+    return values
 
 
 # ----------------------------------------------------------------- export --
@@ -292,23 +361,51 @@ def cut(text, limit, url):
     return text[:limit].rstrip() + f" … (continua su Jira: {url})"
 
 
-def render_block(issue, parent_id):
+def jira_fields(issue, parent_id):
+    """The tracked fields as the block writes them from Jira."""
+    description, acceptance = acceptance_split(issue["description"])
+    text = [quote(cut(part, limit, issue["url"]))
+            for part, limit in ((description, DESCRIPTION_MAX), (acceptance, ACCEPTANCE_MAX)) if part]
+    return {"parent": parent_id or "", "target": issue["due"],
+            "labels": field_value("labels", ",".join(issue["labels"])), "text": "\n".join(text)}
+
+
+def render_block(issue, parent_id, carry=None):
+    """The block; a field named in carry keeps the given lines instead of Jira's."""
+    carry = carry or {}
+    jira = jira_fields(issue, parent_id)
     lines = [f"jira-sync: {issue['key']} · {issue['type']} · {issue['status']} · "
              f"{'aperto' if issue['open'] else 'chiuso'} · {issue['url']}"]
-    if parent_id:
-        lines.append(f"parent: {parent_id}")
-    if issue["due"]:
-        lines.append(f"target: {issue['due']}")
+    if "parent" in carry:
+        lines += carry["parent"]
+    elif jira["parent"]:
+        lines.append(f"parent: {jira['parent']}")
+    if "target" in carry:
+        lines += carry["target"]
+    elif jira["target"]:
+        lines.append(f"target: {jira['target']}")
         lines.append("commitment: data di scadenza su Jira")
-    if issue["labels"]:
-        lines.append("labels: " + ", ".join(issue["labels"]))
-    description, acceptance = acceptance_split(issue["description"])
-    if description:
-        lines.append(quote(cut(description, DESCRIPTION_MAX, issue["url"])))
-    if acceptance:
-        lines.append(quote(cut(acceptance, ACCEPTANCE_MAX, issue["url"])))
+    if "labels" in carry:
+        lines += carry["labels"]
+    elif jira["labels"]:
+        lines.append(f"labels: {jira['labels']}")
+    if "text" in carry:
+        lines += carry["text"]
+    elif jira["text"]:
+        lines.append(jira["text"])
     lines.append(BLOCK_END.format(issue["key"]))
     return "\n".join(lines)
+
+
+def reconcile(item, issue, parent_id, base):
+    """The block for an item linked to issue, the fields kept as edited here, and
+    the record of what the sync wrote. A field is kept when the item no longer
+    holds what the sync last wrote (base) and differs from Jira too."""
+    values, lines = local_fields(item)
+    jira = jira_fields(issue, parent_id)
+    carry = {f: lines[f] for f in TRACKED if values[f] != base.get(f, "") and values[f] != jira[f]}
+    record = {f: base.get(f, "") if f in carry else jira[f] for f in TRACKED}
+    return render_block(issue, parent_id, carry), sorted(carry), record
 
 
 def recorded_closed(block):
@@ -323,8 +420,11 @@ def join_body(notes, block):
     return f"{notes}\n\n{block}" if notes else block
 
 
-def build_plan(items, archive_ids, issues, config):
-    """Every write the export asks for, plus what it leaves to firstmate."""
+def build_plan(items, archive_ids, issues, config, synced=None):
+    """Every write the export asks for, plus what it leaves to firstmate.
+    synced is the record of what earlier applies wrote, by Jira key; the plan's
+    "synced" is that record after this one."""
+    synced = dict(synced or {})
     projects = config["projects"]
     mapped = {}
     for item in items:
@@ -351,7 +451,7 @@ def build_plan(items, archive_ids, issues, config):
 
     plan = {"create": [], "merge": [], "update": [], "close": [], "reopen": [],
             "ambiguous": [], "done_local": [], "orphans": {}, "not_open": [], "skipped": [],
-            "attention": []}
+            "attention": [], "kept": [], "synced": synced}
     merged = {}
     for key in sorted(wanted - set(mapped), key=key_order):
         if key not in issues:
@@ -391,8 +491,12 @@ def build_plan(items, archive_ids, issues, config):
         if key in merged:
             item = merged[key]
             notes, _, _ = split_block(item)
-            block = render_block(issue, parent_for(item.id, issue["parent"]))
+            block, kept, record = reconcile(item, issue, parent_for(item.id, issue["parent"]),
+                                            synced.get(key) or {})
             plan["merge"].append({"key": key, "id": item.id, "body": join_body(notes, block)})
+            if kept:
+                plan["kept"].append((item.id, key, kept))
+            synced[key] = record
             continue
         if key in archive_ids or key in ids:
             plan["skipped"].append((key, "id already used in the backlog or its archive"))
@@ -403,7 +507,9 @@ def build_plan(items, archive_ids, issues, config):
         if not created(key):
             plan["done_local"].append((key, [c.id for c in done_citing[key]]))
             continue
-        block = render_block(issue, parent_for(key, issue["parent"]))
+        parent_id = parent_for(key, issue["parent"])
+        block = render_block(issue, parent_id)
+        synced[key] = dict(jira_fields(issue, parent_id), title=issue["summary"])
         plan["create"].append({"key": key, "title": issue["summary"], "kind": issue["kind"],
                                "repo": config["repo_of"].get(issue["project"]),
                                "body": block, "close": not issue["open"]})
@@ -415,15 +521,25 @@ def build_plan(items, archive_ids, issues, config):
                 plan["attention"].append(f"{item.id}: {key} assente dall'export")
             continue
         notes, _, old_block = split_block(item)
-        block = render_block(issue, parent_for(item.id, issue["parent"]))
+        base = synced.get(key) or dict(block_fields(old_block), title=title_of(item))
+        block, kept, record = reconcile(item, issue, parent_for(item.id, issue["parent"]), base)
         change = {"key": key, "id": item.id}
         if old_block != block:
             change["body"] = join_body(notes, block)
         if item.id == key:
-            if title_of(item) != issue["summary"]:
-                change["title"] = issue["summary"]
+            title = title_of(item)
+            if title != base.get("title", title) and title != issue["summary"]:
+                kept = sorted(kept + ["title"])
+                record["title"] = base["title"]
+            else:
+                record["title"] = issue["summary"]
+                if title != issue["summary"]:
+                    change["title"] = issue["summary"]
             if item.kind in ("epic", "story", "task") and item.kind != issue["kind"]:
                 change["kind"] = issue["kind"]
+        if kept:
+            plan["kept"].append((item.id, key, kept))
+        synced[key] = record
         if len(change) > 2:
             plan["update"].append(change)
         if not issue["open"] and item.state != "done":
@@ -488,6 +604,8 @@ def report(plan, out):
     for entry in plan["update"]:
         what = ",".join(k for k in ("title", "kind", "body") if k in entry)
         out.write(f"update {entry['id']} ({entry['key']}): {what}\n")
+    for item_id, key, fields in plan["kept"]:
+        out.write(f"kept {item_id} ({key}): {','.join(fields)} edited here, left as they are\n")
     for entry in plan["close"]:
         out.write(f"close {entry['id']} ({entry['key']}: {entry['status']})\n")
     for entry in plan["reopen"]:
@@ -605,8 +723,10 @@ def apply(home, config, issues, backlog, archive, live):
         with open(backlog) as f:
             text = f.read()
         before = parse_backlog(text)
-        plan = build_plan(before, read_ids(archive), issues, config)
+        plan = build_plan(before, read_ids(archive), issues, config, read_synced(home))
         if not any(plan[k] for k in ("create", "merge", "update", "close", "reopen")):
+            if live:
+                write_json(home.synced, plan["synced"])
             return plan
         scratch = tempfile.mkdtemp(prefix="fm-jira-backlog.")
         try:
@@ -631,10 +751,28 @@ def apply(home, config, issues, backlog, archive, live):
             if live:
                 backup(home, backlog)
             os.replace(staged, backlog)
+            if live:
+                write_json(home.synced, plan["synced"])
             return plan
         finally:
             shutil.rmtree(scratch, ignore_errors=True)
     raise Fail("unreachable")
+
+
+def read_synced(home):
+    """What earlier live applies wrote, by Jira key; refused when unreadable, since
+    a lost record would hand edited fields back to Jira."""
+    if not os.path.exists(home.synced):
+        return {}
+    try:
+        with open(home.synced) as f:
+            synced = json.load(f)
+    except (OSError, ValueError) as e:
+        raise Fail(f"{home.synced} is unreadable ({e}); restore it, or delete it so that "
+                   "the next apply takes each item's block as what the sync last wrote")
+    if not isinstance(synced, dict) or not all(isinstance(v, dict) for v in synced.values()):
+        raise Fail(f"{home.synced} must map Jira keys to objects")
+    return synced
 
 
 def backup(home, backlog):
@@ -704,7 +842,7 @@ def cmd_plan(home, config, args):
     with open(backlog) as f:
         items = parse_backlog(f.read())
     archive = args.get("archive") or home.archive
-    plan = build_plan(items, read_ids(archive), issues, config)
+    plan = build_plan(items, read_ids(archive), issues, config, read_synced(home))
     print(f"export: {export} ({len(issues)} issues)")
     report(plan, sys.stdout)
 
