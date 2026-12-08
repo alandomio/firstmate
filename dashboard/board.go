@@ -16,12 +16,13 @@ const (
 	colWaiting = "attesa"
 	colReview  = "revisione"
 	colBlocked = "bloccati"
+	colToClose = "dachiudere"
 	colClosed  = "chiusi"
 )
 
 var columnTitles = []struct{ Key, Title string }{
 	{colReady, "Pronti"}, {colActive, "In corso"}, {colWaiting, "In attesa di risposta"},
-	{colReview, "In revisione"}, {colBlocked, "Bloccati"}, {colClosed, "Chiusi oggi"},
+	{colReview, "In revisione"}, {colBlocked, "Bloccati"}, {colToClose, "Da chiudere"}, {colClosed, "Chiusi oggi"},
 }
 
 type Card struct {
@@ -75,11 +76,29 @@ func column(it Item, runs []Run, today string) string {
 		return colBlocked
 	case it.State == "in_flight" && review:
 		return colReview
-	case it.State == "in_flight":
+	case it.State == "in_flight" && (has("working", "paused") || unreadable(runs)):
 		return colActive
+	case it.State == "in_flight":
+		// Dispatched, and every run reads as finished, or there is none.
+		return colToClose
 	}
 	return colReady
 }
+
+// unreadable reports a run whose state bin/fm-crew-state.sh could not read.
+func unreadable(runs []Run) bool {
+	for _, r := range runs {
+		switch r.State {
+		case "working", "parked", "done", "blocked", "paused", "failed":
+		default:
+			return true
+		}
+	}
+	return false
+}
+
+// Unreadable reports a run on the card whose state could not be read.
+func (c Card) Unreadable() bool { return unreadable(c.Runs) }
 
 // buildBoard places items and attaches each run to the item sharing its id.
 // A non-empty project keeps only that project's items and runs; expanded names

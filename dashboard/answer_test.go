@@ -47,6 +47,9 @@ func (a answeringLoader) Decisions(context.Context, []Home) ([]Decision, []strin
 func (a answeringLoader) WritePlan(ctx context.Context, snap *Snapshot, c Change) (string, error, error) {
 	return a.source.WritePlan(ctx, snap, c)
 }
+func (a answeringLoader) Verify(ctx context.Context, snap *Snapshot, v Verification, at time.Time) error {
+	return a.source.Verify(ctx, snap, v, at)
+}
 func (a answeringLoader) Answer(ctx context.Context, snap *Snapshot, card Ask, text string) (bool, error) {
 	return a.source.Answer(ctx, snap, card, text)
 }
@@ -278,5 +281,61 @@ func TestAnswerRefusals(t *testing.T) {
 	}
 	if got := f.calls(t); got != "" {
 		t.Errorf("a refused request ran a command:\n%s", got)
+	}
+}
+
+func TestVerificationRequestReachesMainInbox(t *testing.T) {
+	f := newAnswerFixture(t)
+	post := func(form url.Values, header ...string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPost, verifyPath, strings.NewReader(form.Encode()))
+		r.Host = "100.64.0.1:8787"
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		for i := 0; i+1 < len(header); i += 2 {
+			r.Header.Set(header[i], header[i+1])
+		}
+		w := httptest.NewRecorder()
+		f.server.Handler().ServeHTTP(w, r)
+		return w
+	}
+	form := url.Values{"csrf": {f.server.token}, "casa": {"mate"}, "id": {"work"}}
+	if w := post(form, "Sec-Fetch-Site", "cross-site"); w.Code != http.StatusForbidden {
+		t.Errorf("cross-site request = %d", w.Code)
+	}
+	if w := post(url.Values{"casa": {"mate"}, "id": {"work"}}); w.Code != http.StatusForbidden {
+		t.Errorf("request without the page token = %d", w.Code)
+	}
+	if w := post(url.Values{"csrf": {f.server.token}, "casa": {"mate"}, "id": {"nope"}}); w.Code != http.StatusNotFound {
+		t.Errorf("unknown task = %d", w.Code)
+	}
+	if w := post(url.Values{"csrf": {f.server.token}, "casa": {"mate"}, "id": {"work"}, "esecuzione": {"elsewhere"}}); w.Code != http.StatusNotFound {
+		t.Errorf("unknown run = %d", w.Code)
+	}
+	if got := f.calls(t); got != "" {
+		t.Fatalf("a refused request reached a command:\n%s", got)
+	}
+
+	w := post(form)
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/task/mate/work" {
+		t.Fatalf("verify = %d to %q: %s", w.Code, w.Header().Get("Location"), w.Body)
+	}
+	f.wantCalls(t, "CMD fm-inbox.sh home="+f.main+" [note] [--request-id] [dashboard-verifica-",
+		"NOTE Dashboard: il capitano chiede una verifica del task work «T work» (casa mate).")
+	if strings.Contains(f.calls(t), "fm-send.sh") || strings.Contains(f.calls(t), "fm-captain-hold.sh") {
+		t.Error("a verification request must only queue a note")
+	}
+
+	r := httptest.NewRequest(http.MethodGet, "/task/mate/work", nil)
+	r.Host = "100.64.0.1"
+	page := httptest.NewRecorder()
+	f.server.Handler().ServeHTTP(page, r)
+	for _, want := range []string{`action="/verifica"`, "Chiedi una verifica", "verifica chiesta il " + testNow.Format("02/01 15:04")} {
+		if !strings.Contains(page.Body.String(), want) {
+			t.Errorf("task page lacks %q", want)
+		}
+	}
+
+	write(t, f.root, "fail-fm-inbox.sh", "")
+	if w := post(form); w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), "non è stato avvisato") {
+		t.Errorf("an undelivered note = %d %s", w.Code, w.Body)
 	}
 }

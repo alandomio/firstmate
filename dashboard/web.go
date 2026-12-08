@@ -38,6 +38,7 @@ type Loader interface {
 	Pipeline(ctx context.Context, home Home, task string) (*Pipeline, error)
 	Answer(ctx context.Context, snap *Snapshot, card Ask, text string) (delivered bool, err error)
 	WritePlan(ctx context.Context, snap *Snapshot, c Change) (id string, notified, err error)
+	Verify(ctx context.Context, snap *Snapshot, v Verification, at time.Time) error
 }
 
 type Server struct {
@@ -64,8 +65,9 @@ type Server struct {
 	sent  map[string]*Sending
 	sends sync.WaitGroup
 
-	edited   []Edited          // plan changes firstmate was not told of, newest first
-	requests map[string]string // plan forms saved or being saved, to where they went
+	edited   []Edited             // plan changes firstmate was not told of, newest first
+	requests map[string]string    // plan forms saved or being saved, to where they went
+	verified map[string]time.Time // verification requests sent, by Verification.key
 }
 
 // NewServer accepts requests addressed to one of hosts or to a *.ts.net name.
@@ -74,7 +76,7 @@ func NewServer(loader Loader, hosts []string) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{loader: loader, hosts: map[string]bool{}, now: time.Now, pages: map[string]*template.Template{}, token: token, sent: map[string]*Sending{}, requests: map[string]string{}}
+	s := &Server{loader: loader, hosts: map[string]bool{}, now: time.Now, pages: map[string]*template.Template{}, token: token, sent: map[string]*Sending{}, requests: map[string]string{}, verified: map[string]time.Time{}}
 	for _, h := range hosts {
 		s.hosts[strings.ToLower(h)] = true
 	}
@@ -105,6 +107,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /task/{home}/{id}/modifica", s.editItem)
 	mux.HandleFunc("POST "+savePath, s.save)
 	mux.HandleFunc("POST "+closePath, s.closeItem)
+	mux.HandleFunc("POST "+verifyPath, s.verify)
 	return s.guard(mux)
 }
 
@@ -409,6 +412,9 @@ func statusOf(it Item, runs []Run, now time.Time) string {
 	}
 	switch column(Item{State: it.State, Held: it.Held, HoldKind: it.HoldKind, BlockedBy: it.BlockedBy}, runs, now.Format(time.DateOnly)) {
 	case colActive:
+		if unreadable(runs) {
+			return "in corso · stato non leggibile"
+		}
 		return "in corso"
 	case colWaiting:
 		return "in attesa"
@@ -416,6 +422,8 @@ func statusOf(it Item, runs []Run, now time.Time) string {
 		return "in revisione"
 	case colBlocked:
 		return "bloccato"
+	case colToClose:
+		return "da chiudere"
 	}
 	return "pronto"
 }
@@ -460,8 +468,9 @@ type taskView struct {
 	PipelineErrs []string
 
 	Token    string
-	Editable bool   // the edit form is offered
-	NoClose  string // why it cannot be closed from here; "" means it can
+	Verified map[string]string // when the last verification request went, by run home ("" for the task)
+	Editable bool              // the edit form is offered
+	NoClose  string            // why it cannot be closed from here; "" means it can
 	Edited   []Edited
 }
 
@@ -492,6 +501,12 @@ func (s *Server) task(w http.ResponseWriter, r *http.Request) {
 	v := taskView{Item: it, Keys: keys, Sections: sections(body), Runs: runsOf(snap, it)}
 	v.Status = statusOf(it, v.Runs, s.now())
 	v.Token = s.token
+	v.Verified = map[string]string{}
+	for _, home := range append([]string{""}, homesOf(v.Runs)...) {
+		if at := s.verifiedAt(Verification{Home: it.Home, ID: it.ID, RunHome: home}); !at.IsZero() {
+			v.Verified[home] = at.Format("02/01 15:04")
+		}
+	}
 	if _, err := editable(snap, it.Home, it.ID); err == nil {
 		v.Editable = true
 		if err := closable(it, v.Runs); err != nil {
@@ -550,6 +565,20 @@ func (s *Server) task(w http.ResponseWriter, r *http.Request) {
 	}
 	p.Data = v
 	s.render(w, "task", p)
+}
+
+// verifyArgs passes the task page and one run home to the verify form.
+type verifyArgs struct {
+	View    taskView
+	RunHome string
+}
+
+func homesOf(runs []Run) []string {
+	out := make([]string, len(runs))
+	for i, r := range runs {
+		out[i] = r.Home
+	}
+	return out
 }
 
 // webURL returns u only when it is an http(s) address.
@@ -731,7 +760,7 @@ func (s *Server) funcs() template.FuncMap {
 				return "ok"
 			case "working", "in corso", "in revisione":
 				return "wip"
-			case "parked", "paused", "in attesa":
+			case "parked", "paused", "in attesa", "da chiudere", "in corso · stato non leggibile":
 				return "att"
 			case "blocked", "failed", "bloccato", "0", "P0":
 				return "ko"
@@ -744,9 +773,10 @@ func (s *Server) funcs() template.FuncMap {
 			}
 			return "P" + p
 		},
-		"args": func(n *Node, status map[*Node]string) nodeArgs { return nodeArgs{n, status} },
-		"list": func(v ...string) []string { return v },
-		"node": func(it Item) *Node { return &Node{Item: it} },
+		"args":       func(n *Node, status map[*Node]string) nodeArgs { return nodeArgs{n, status} },
+		"list":       func(v ...string) []string { return v },
+		"verifyArgs": func(v taskView, runHome string) verifyArgs { return verifyArgs{v, runHome} },
+		"node":       func(it Item) *Node { return &Node{Item: it} },
 		"dict": func(kv ...string) map[string]string {
 			m := map[string]string{}
 			for i := 0; i+1 < len(kv); i += 2 {

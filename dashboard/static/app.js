@@ -35,3 +35,79 @@ addEventListener("htmx:beforeRequest", function (event) {
   });
   if (typing) event.preventDefault();
 });
+
+// A board card opens its task page in a dialog over the board: closing it, by
+// Esc, the X, a click outside or the back button, leaves the board as it was.
+// The address follows the dialog, so the task page can be shared or reloaded.
+(function () {
+  var pushed = false; // the open dialog added a history entry
+  function dialog() { return document.getElementById("modale"); }
+  function body() { return dialog().querySelector(".modale-corpo"); }
+  function fail(target, text) {
+    var p = document.createElement("div");
+    p.className = "risk";
+    p.textContent = "⚠ " + (text || "richiesta non riuscita").trim();
+    target.prepend(p);
+  }
+  function load(verb, url, source) {
+    var ctx = { target: body(), select: ".scheda", swap: "innerHTML" };
+    if (source) ctx.source = source;
+    return htmx.ajax(verb, url, ctx);
+  }
+  function show(url, push) {
+    var d = dialog();
+    if (!d || !window.htmx) { location.href = url; return; }
+    body().textContent = "Caricamento…";
+    d.querySelector(".modale-pagina").href = url;
+    if (!d.open) d.showModal();
+    if (push) { history.pushState({ modale: url }, "", url); pushed = true; }
+    load("GET", url);
+  }
+  addEventListener("DOMContentLoaded", function () {
+    var d = dialog();
+    if (!d) return;
+    d.addEventListener("close", function () {
+      body().textContent = "";
+      if (pushed) { pushed = false; history.back(); }
+    });
+  });
+  addEventListener("click", function (event) {
+    var d = dialog();
+    if (!d) return;
+    if (d.open) {
+      if (event.target === d || event.target.closest(".modale-chiudi")) d.close();
+      return;
+    }
+    var card = event.target.closest(".card[data-scheda]");
+    if (!card || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    var link = event.target.closest("a");
+    // Other links on the card, such as a pull request, keep their own target.
+    if (link && link.getAttribute("href") !== card.dataset.scheda) return;
+    event.preventDefault();
+    show(card.dataset.scheda, true);
+  });
+  addEventListener("popstate", function (event) {
+    var d = dialog();
+    if (!d) return;
+    var url = event.state && event.state.modale;
+    if (url) { show(url, false); pushed = true; return; }
+    pushed = false;
+    if (d.open) d.close();
+  });
+  // A form marked data-modale posts from the dialog and shows the page it leads to there.
+  addEventListener("submit", function (event) {
+    var d = dialog();
+    var form = event.target;
+    if (!d || !d.open || !d.contains(form) || !form.hasAttribute("data-modale")) return;
+    event.preventDefault();
+    load("POST", form.action, form);
+  });
+  addEventListener("htmx:responseError", function (event) {
+    var d = dialog();
+    if (d && d.open && d.contains(event.detail.target)) fail(event.detail.target, event.detail.xhr.responseText);
+  });
+  addEventListener("htmx:sendError", function (event) {
+    var d = dialog();
+    if (d && d.open && d.contains(event.detail.target)) fail(event.detail.target, "dashboard non raggiungibile");
+  });
+})();

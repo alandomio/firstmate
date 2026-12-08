@@ -36,7 +36,7 @@ const (
 )
 
 // writePaths are the only routes that accept a POST.
-var writePaths = map[string]bool{answerPath: true, savePath: true, closePath: true}
+var writePaths = map[string]bool{answerPath: true, savePath: true, closePath: true, verifyPath: true}
 
 var (
 	repoPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$`)

@@ -18,7 +18,11 @@
 # for the open decisions of long status logs, which Serve te shows when ready).
 #
 # Pages: /serve-te, /board, /piano, /task/<home>/<id>, and the plan forms
-# /piano/nuovo and /task/<home>/<id>/modifica.
+# /piano/nuovo and /task/<home>/<id>/modifica. A Board card opens its task
+# page in a dialog over the board. Board's "In corso" holds only in-flight
+# items with a run bin/fm-crew-state.sh reads as working or paused, or cannot
+# read (marked "stato non leggibile"); an in-flight item whose runs all read
+# as finished, or with no run, and no pull request sits in "Da chiudere".
 # It reads $FM_HOME (default: this checkout) through bin/fm-tasks-axi.sh,
 # tasks-axi, state/*.meta, state/*.status, the open-decision fold of
 # bin/fm-classify-lib.sh, bin/fm-crew-state.sh and `no-mistakes axi
@@ -26,7 +30,7 @@
 # data/secondmates.md; remote ones are shown as not reachable. Serve te shows
 # the open codes of $FM_HOME/data/question-codes.tsv (bin/fm-question-code.sh).
 #
-# It has three writes, each a POST that needs the page's same-origin token and
+# It has four writes, each a POST that needs the page's same-origin token and
 # acts on the first tap, with no confirmation. POST /serve-te/rispondi relays
 # an answer:
 #   - an open status-log key: bin/fm-send.sh <task> --resolve-key <key>;
@@ -46,6 +50,9 @@
 # with active work, or held for a captain decision. Each change then reaches
 # firstmate as a bin/fm-inbox.sh note in $FM_HOME saying it came from the
 # dashboard. Items of a remote home are read-only here.
+# POST /verifica, the "Chiedi una verifica" button of a task page and of each
+# of its runs, only queues a bin/fm-inbox.sh note in $FM_HOME asking firstmate
+# to check that task or run; a second tap in the same minute is not queued again.
 # A target date is at risk when it is 7 days away or less, or past, while the
 # epic or story still has open tasks (or none yet); Piano, the item page and
 # Board flag it. It never deletes, merges, dispatches, releases or tears
