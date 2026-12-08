@@ -19,13 +19,22 @@
 #
 # Pages: /serve-te, /board, /piano, /task/<home>/<id>, and the plan forms
 # /piano/nuovo and /task/<home>/<id>/modifica. A Board card opens its task
-# page in a dialog over the board. Board's "In corso" holds only in-flight
-# items with a run bin/fm-crew-state.sh reads as working or paused, or cannot
-# read (marked "stato non leggibile"); an in-flight item whose runs all read
+# page in a dialog over the board. A task page renders the item's text as
+# Markdown (headings, lists, quotes, code, pipe tables, emphasis, links), with
+# every piece escaped and only http(s) addresses as links; the Jira block of
+# bin/fm-jira-backlog.sh is shown apart, unquoted, under a link to the ticket.
+# Labels (the labels key line) show on the task page and on Board cards.
+# Board's "In corso" holds only in-flight items with a run
+# bin/fm-crew-state.sh reads as working or paused, or cannot read (marked
+# "stato non leggibile"); an in-flight item whose runs all read
 # as finished, or with no run, and no pull request sits in "Da chiudere".
-# It reads $FM_HOME (default: this checkout) through bin/fm-tasks-axi.sh,
-# tasks-axi, state/*.meta, state/*.status, the open-decision fold of
-# bin/fm-classify-lib.sh, bin/fm-crew-state.sh and `no-mistakes axi
+# It reads $FM_HOME (default: this checkout) through bin/fm-tasks-axi.sh:
+# one list of every item, whose bodies are cut at 500 characters, and one
+# list --body-keys giving their key lines whole, so the plan costs two reads
+# however long the backlog grows; only a captain card is read item by item, in
+# full. The done archive is read the same way from a renamed copy and kept
+# until the file changes. It also reads state/*.meta, state/*.status, the
+# open-decision fold of bin/fm-classify-lib.sh, bin/fm-crew-state.sh and `no-mistakes axi
 # status|rounds`, plus the local secondmate homes listed in
 # data/secondmates.md; remote ones are shown as not reachable. Serve te shows
 # the open codes of $FM_HOME/data/question-codes.tsv (bin/fm-question-code.sh).
@@ -43,8 +52,10 @@
 # Every answer text opens by saying it came from the dashboard.
 # POST /piano/salva creates an epic, story or task (tasks-axi add --mint) or
 # edits one (tasks-axi update: title, project, priority, notes, and the parent,
-# target and commitment key lines of docs/configuration.md "Dashboard plan"),
-# and POST /piano/chiudi closes one (tasks-axi done), always through
+# target, commitment and labels key lines of docs/configuration.md "Dashboard
+# plan"); the task page edits title, description, priority, labels, parent and
+# target date in place, each form naming its fields in "campi" so the others
+# stay as they are. POST /piano/chiudi closes one (tasks-axi done), always through
 # bin/fm-tasks-axi.sh in the item's own local home; an edit refuses when the
 # item changed since the form was shown, and closing refuses an item in flight,
 # with active work, or held for a captain decision. Each change then reaches

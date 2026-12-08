@@ -420,9 +420,9 @@ Each home, secondmate homes included, keeps its own items in its own backlog, an
 
 | Level | Marked by | Key lines it may carry |
 | --- | --- | --- |
-| Epic | `--kind epic` | `target`, `commitment`, `tickets` |
-| Story | `--kind story` | `parent` (an epic), `target`, `commitment`, `tickets` |
-| Task | a `parent` line naming a story; filed with `--kind task` | `parent`, `tickets` |
+| Epic | `--kind epic` | `target`, `commitment`, `tickets`, `labels` |
+| Story | `--kind story` | `parent` (an epic), `target`, `commitment`, `tickets`, `labels` |
+| Task | a `parent` line naming a story; filed with `--kind task` | `parent`, `tickets`, `labels` |
 
 tasks-axi reports `task` for any item without a kind, so the `parent` line, not the kind, puts a task in the plan.
 An existing `ship` or `scout` item joins the plan by gaining a `parent` line and keeps its kind.
@@ -436,14 +436,16 @@ parent: <id>
 target: YYYY-MM-DD
 commitment: <one line: who the date was promised to, and where>
 tickets: <support ticket ids, comma-separated>
+labels: <labels, comma-separated>
 ```
 
 Every key is optional except a task's and a story's `parent`.
+A `labels` line may sit on any backlog item, in the plan or not; a label has no comma and no blank.
 `commitment` accompanies `target`.
 The plan carries no hour estimates.
 A reader takes the last line starting with each key, because a recorded captain decision is written above the existing body and may quote such a line.
 
-`tasks-axi list --kind epic --fields body` (also `--repo <name>`) reads the key lines of a level.
+`tasks-axi list --kind epic --fields body` (also `--repo <name>`) reads the key lines of a level, but `list` cuts each body at 500 characters, so `bin/fm-tasks-axi.sh list --fields body --body-keys parent,target,commitment,tickets,labels` reads them whole for every item at once.
 `list` covers one home's live backlog: a closed item pruned past `done_keep` is in `data/done-archive.md`, and a `parent` may name an item in another home.
 A reader resolving a `parent` or a story's progress therefore reads every home's backlog and archive.
 

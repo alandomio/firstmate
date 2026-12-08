@@ -18,6 +18,16 @@
 # through bin/fm-hold-reason-lib.sh, which owns the field-only decoding contract.
 # Decoded reasons use quoted strings so embedded line breaks remain intact.
 #
+# `list --body-keys <name,...>` reads every body as only its key lines: the
+# body lines that start, at the body's first column, with one of the names (any
+# case) followed by optional blanks and a colon, as the key lines of
+# docs/configuration.md "Dashboard plan" do. `list` cuts a body at 500
+# characters, which drops key lines written at its end, so this is the one read
+# that returns them whole for every item at once. tasks-axi parses a private
+# copy of the markdown backlog in which every other indented body line is left
+# out; the backlog itself is never touched. Only `list` and a markdown backlog
+# accept it; anything else is refused with exit 2.
+#
 # Why it exists: a bare `tasks-axi` resolves the tracked `.tasks.toml` paths
 # against its working directory, so from the code root it forks the queue
 # whenever the home lives elsewhere; docs/configuration.md ("Backlog backend")
@@ -95,14 +105,30 @@ absolute_from_caller() {  # <path-value>
 }
 
 ARGS=()
+BODY_KEYS=
+body_keys_set=0
 path_value_next=0
+body_keys_next=0
 for arg in "$@"; do
   if [ "$path_value_next" = 1 ]; then
     ARGS+=("$(absolute_from_caller "$arg")")
     path_value_next=0
     continue
   fi
+  if [ "$body_keys_next" = 1 ]; then
+    BODY_KEYS=$arg
+    body_keys_next=0
+    continue
+  fi
   case "$arg" in
+    --body-keys)
+      body_keys_set=1
+      body_keys_next=1
+      ;;
+    --body-keys=*)
+      body_keys_set=1
+      BODY_KEYS=${arg#*=}
+      ;;
     --file|--file=*)
       fail "this command always addresses this home's backlog at $DATA; drop --file, or run tasks-axi directly for another backlog"
       ;;
@@ -127,6 +153,14 @@ for arg in "$@"; do
   esac
 done
 
+if [ "$body_keys_set" = 1 ]; then
+  [ "${1:-}" = list ] || fail "--body-keys only applies to list"
+  [ "$body_keys_next" = 0 ] || fail "--body-keys needs a comma-separated list of key names"
+  case ",$BODY_KEYS," in
+    ,, | *,,* | *[!A-Za-z0-9_,-]*) fail "--body-keys needs a comma-separated list of key names (letters, digits, _ and -)" ;;
+  esac
+fi
+
 command -v tasks-axi >/dev/null 2>&1 || fail "tasks-axi is not on PATH; run bin/fm-bootstrap.sh for the install command"
 
 FM_BACKLOG_TRANSITION_ERROR=
@@ -144,6 +178,38 @@ else
 fi
 
 cd "$FM_BACKLOG_AXI_ROOT" || fail "cannot enter the backlog root $FM_BACKLOG_AXI_ROOT"
+
+# Body lines are the lines after an item header indented by two spaces (blank
+# lines aside); tasks-axi's markdown grammar owns that shape. Lines of any other
+# shape are copied as they are, so items and sections parse unchanged.
+keep_body_keys() {  # <names> <source> <copy>
+  awk -v keys="$1" '
+    BEGIN { n = split(tolower(keys), name, ",") }
+    {
+      line = $0
+      sub(/\r$/, "", line)
+      if (substr(line, 1, 2) != "  " || line ~ /^[ \t]*$/) { print; next }
+      body = substr(line, 3)
+      if (index(body, "tasks-axi:public-followup")) { print; next }
+      low = tolower(body)
+      for (i = 1; i <= n; i++) {
+        if (index(low, name[i]) == 1 && substr(low, length(name[i]) + 1) ~ /^[ \t]*:/) { print; next }
+      }
+    }
+  ' "$2" >"$3"
+}
+
+if [ "$body_keys_set" = 1 ]; then
+  [ -n "$FM_BACKLOG_AXI_FILE" ] || fail "--body-keys needs a markdown backlog; this home's backlog uses another adapter"
+  [ -f "$FM_BACKLOG_AXI_FILE" ] || fail "no backlog file at $FM_BACKLOG_AXI_FILE"
+  keys_dir=$(mktemp -d "${TMPDIR:-/tmp}/fm-tasks-axi-keys.XXXXXX") || fail "cannot create a temporary directory"
+  trap 'rm -rf "$keys_dir"' EXIT
+  keep_body_keys "$BODY_KEYS" "$FM_BACKLOG_AXI_FILE" "$keys_dir/backlog.md" || fail "cannot copy the backlog's key lines"
+  set -o pipefail
+  TASKS_AXI_FILE="$keys_dir/backlog.md" tasks-axi ${ARGS[@]+"${ARGS[@]}"} | fm_hold_reason_decode_stream
+  exit $?
+fi
+
 case "${1:-}" in
   show|view|list)
     set -o pipefail

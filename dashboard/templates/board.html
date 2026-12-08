@@ -11,6 +11,7 @@
 <article class="card" data-scheda="{{href .Home .ID}}">
 <div class="row"><b><a href="{{href .Home .ID}}">{{.ID}}</a></b>{{with .Priority}}<span class="tag {{tone .}}">{{priority .}}</span>{{end}}<span class="sp"></span>{{with .Repo}}<span class="tag">{{.}}</span>{{end}}</div>
 <div>{{.Title}}</div>
+{{with .Labels}}<div class="row">{{range .}}<span class="tag etq">{{.}}</span>{{end}}</div>{{end}}
 {{if ne .Home "principale"}}<span class="tag">{{.Home}}</span>{{end}}
 {{with .Risk}}<span class="tag ko" title="{{risk .}}">data a rischio · {{.ID}}</span>{{end}}
 {{if .Unreadable}}<span class="tag att">stato non leggibile</span>{{end}}

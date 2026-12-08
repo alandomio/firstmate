@@ -6,6 +6,7 @@ package main
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -14,8 +15,12 @@ import (
 // riskDays is how close a target date must be, with work still open, to flag it.
 const riskDays = 7
 
+// planKeys are the key line names; bin/fm-tasks-axi.sh list --body-keys reads
+// them whole for every item.
+var planKeys = []string{"parent", "target", "commitment", "tickets", "labels"}
+
 var (
-	keyLine   = regexp.MustCompile(`(?i)^(parent|target|commitment|tickets)[ \t]*:(.*)$`)
+	keyLine   = regexp.MustCompile(`(?i)^(` + strings.Join(planKeys, "|") + `)[ \t]*:(.*)$`)
 	isoPrefix = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}`)
 )
 
@@ -25,6 +30,7 @@ type Keys struct {
 	Target     time.Time // zero when absent or not a date
 	Commitment string
 	Tickets    string
+	Labels     []string
 }
 
 // parseKeys reads key lines that start at column one; the last of each wins.
@@ -50,9 +56,23 @@ func parseKeys(body string) (Keys, string) {
 			k.Commitment = value
 		case "tickets":
 			k.Tickets = value
+		case "labels":
+			k.Labels = splitLabels(value)
 		}
 	}
 	return k, strings.TrimSpace(strings.Join(rest, "\n"))
+}
+
+// splitLabels reads a labels value: comma-separated, blanks trimmed, each
+// label once, in the order written.
+func splitLabels(value string) []string {
+	var out []string
+	for _, l := range strings.Split(value, ",") {
+		if l = strings.TrimSpace(l); l != "" && !slices.Contains(out, l) {
+			out = append(out, l)
+		}
+	}
+	return out
 }
 
 // Node is an item placed in the plan.
@@ -173,7 +193,7 @@ func buildPlan(items []Item) *Plan {
 	p := &Plan{}
 	byID := map[string][]*Node{}
 	for _, it := range items {
-		keys, _ := parseKeys(it.Body)
+		keys, _ := parseKeys(it.keyBody())
 		if !isPlanItem(it.Kind, keys) {
 			if it.State == "done" {
 				p.Closed = append(p.Closed, &Node{Item: it, Keys: keys})

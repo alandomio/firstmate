@@ -82,9 +82,20 @@ func TestLoadFixtureHomes(t *testing.T) {
 	if len(items) != 10 {
 		t.Errorf("items = %d: %v", len(items), items)
 	}
+	// A cut body keeps its excerpt, and its key lines past the cut are read whole.
 	long := items[MainHome+"/SW-3"]
-	if !strings.HasSuffix(strings.TrimSpace(long.Body), "testo lungo di prova") || strings.Contains(long.Body, "truncated") {
-		t.Errorf("a truncated body must be read in full, got %d bytes", len(long.Body))
+	if !long.Cut || strings.Contains(long.Body, "truncated") || !strings.HasSuffix(long.Body, "…") {
+		t.Errorf("a cut body must stay an excerpt without the hint: %+v", long)
+	}
+	if got := long.Labels(); strings.Join(got, ",") != "alpha,beta" {
+		t.Errorf("labels past the cut = %q", got)
+	}
+	if k, _ := parseKeys(long.keyBody()); k.Parent != "SW-2" || k.Tickets != "T-1, T-2" {
+		t.Errorf("key lines = %+v", k)
+	}
+	// A captain card shows its whole text.
+	if held := items[MainHome+"/SW-5"]; held.Cut || !strings.HasSuffix(held.Body, "fine del contesto") {
+		t.Errorf("a captain card must be read in full: %+v", held)
 	}
 	if old := items[MainHome+"/SW-9"]; !old.Archived || old.State != "done" || old.Closed != "2026-11-01" || old.Body != "parent: SW-2" {
 		t.Errorf("archived item = %+v", old)
@@ -99,7 +110,7 @@ func TestLoadFixtureHomes(t *testing.T) {
 		t.Errorf("secondmate item = %+v", items["app/AN-1"])
 	}
 	full, err := source.FullItem(context.Background(), snap, long)
-	if err != nil || !strings.HasSuffix(full.Title, "troncato nella lista") {
+	if err != nil || !strings.HasSuffix(full.Title, "troncato nella lista") || full.Cut || !strings.HasSuffix(full.Body, "labels: alpha, beta, alpha") {
 		t.Errorf("full item = %q %v", full.Title, err)
 	}
 	if full, err := source.FullItem(context.Background(), snap, items[MainHome+"/SW-8"]); err != nil || full.Title != "Chiuso oggi" {

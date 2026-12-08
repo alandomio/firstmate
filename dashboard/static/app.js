@@ -28,12 +28,17 @@
   });
 })();
 
-// A refresh would wipe an answer being typed.
+// The periodic refresh would wipe an answer being typed or an open in-place
+// form. A closed in-place form holds the current text, not typing.
 addEventListener("htmx:beforeRequest", function (event) {
+  if (!event.detail.elt || event.detail.elt.id !== "main") return;
+  if (document.querySelector("details.inplace[open]")) { event.preventDefault(); return; }
   var typing = Array.prototype.some.call(document.querySelectorAll("textarea"), function (t) {
+    if (t.closest("details.inplace")) return false;
     return t.value.trim() !== "" || t === document.activeElement;
   });
-  if (typing) event.preventDefault();
+  var focused = document.activeElement && document.activeElement.closest && document.activeElement.closest("form.aggiungi");
+  if (typing || focused) event.preventDefault();
 });
 
 // A board card opens its task page in a dialog over the board: closing it, by
@@ -44,6 +49,11 @@ addEventListener("htmx:beforeRequest", function (event) {
   function dialog() { return document.getElementById("modale"); }
   function body() { return dialog().querySelector(".modale-corpo"); }
   function fail(target, text) {
+    // An error page carries its message in its first warning.
+    if (text && /<html/i.test(text)) {
+      var risk = new DOMParser().parseFromString(text, "text/html").querySelector(".risk");
+      text = risk ? risk.textContent.replace(/^⚠\s*/, "") : "";
+    }
     var p = document.createElement("div");
     p.className = "risk";
     p.textContent = "⚠ " + (text || "richiesta non riuscita").trim();

@@ -8,6 +8,7 @@
   Prima riga.
 
   testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova testo lungo di prova 
+  labels: alpha, beta, alpha
 
 ## Queued
 - [ ] SW-1 - Dashboard di esempio (repo: demo) (kind: epic) (since 2026-12-05)
@@ -23,6 +24,8 @@
   parent: SW-2
 - [ ] SW-5 - Scelta in attesa (repo: altro) (kind: task) (since 2026-12-05) (hold: serve una risposta) (hold-kind: captain)
   parent: SW-2
+  contesto della scelta contesto della scelta contesto della scelta contesto della scelta contesto della scelta contesto della scelta contesto della scelta contesto della scelta contesto della scelta contesto della scelta contesto della scelta contesto della scelta contesto della scelta contesto della scelta contesto della scelta contesto della scelta contesto della scelta contesto della scelta contesto della scelta contesto della scelta contesto della scelta contesto della scelta contesto della scelta contesto della scelta contesto della scelta contesto della scelta contesto della scelta contesto della scelta contesto della scelta contesto della scelta 
+  fine del contesto
 - [ ] SW-7 - Lavoro pronto (repo: altro) (kind: ship) (priority: 1) (since 2026-12-05)
 ## Done
 - [x] SW-8 - Chiuso oggi https://github.com/example/demo/pull/7 (repo: demo) (kind: task) (merged 2026-12-05)

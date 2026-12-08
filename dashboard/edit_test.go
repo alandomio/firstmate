@@ -482,3 +482,62 @@ func TestBoardFlagsRisk(t *testing.T) {
 		}
 	}
 }
+
+// A form of the task page names its fields in "campi"; the others stay as they are.
+func TestInPlaceFormChangesOnlyItsFields(t *testing.T) {
+	f := newEditFixture(t)
+	page := f.get(t, "/task/principale/E-1")
+	for _, want := range []string{`name="campi" value="etichette"`, `name="campi" value="data"`, `name="campi" value="titolo"`,
+		`name="campi" value="note"`, `name="campi" value="priorita"`, `name="aggiungi"`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("task page lacks %q", want)
+		}
+	}
+	it := f.server.snapshot().Items[0]
+	form := f.form("casa", MainHome, "id", "E-1", "versione", version(it), "campi", "etichette", "etichette", "", "aggiungi", "da fare, ux,  ux ")
+	if w := f.post(savePath, form); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/task/principale/E-1" {
+		t.Fatalf("code = %d: %s", w.Code, w.Body)
+	}
+	f.want(t, "[update] [E-1] [--body-file]", "BODY<Contesto.\ntarget: 2026-12-01\ncommitment: riunione\nlabels: da-fare, ux>",
+		"il capitano ha modificato epic E-1 «Titolo E-1» nella casa principale: etichette da-fare, ux.")
+	if c := f.calls(t); strings.Contains(c, "--title") || strings.Contains(c, "--priority") || strings.Contains(c, "--repo") {
+		t.Errorf("fields the form did not carry were rewritten:\n%s", c)
+	}
+}
+
+func TestInPlaceFormRefusals(t *testing.T) {
+	f := newEditFixture(t)
+	it := f.server.snapshot().Items[0]
+	for name, form := range map[string]url.Values{
+		"unknown field": f.form("casa", MainHome, "id", "E-1", "versione", version(it), "campi", "stato"),
+		"stale":         f.form("casa", MainHome, "id", "E-1", "versione", "vecchia", "campi", "titolo", "titolo", "Altro"),
+		"long label":    f.form("casa", MainHome, "id", "E-1", "versione", version(it), "campi", "etichette", "aggiungi", strings.Repeat("x", 51)),
+	} {
+		if w := f.post(savePath, form); w.Code == http.StatusSeeOther {
+			t.Errorf("%s: saved", name)
+		}
+	}
+	if strings.Contains(f.calls(t), "[update]") {
+		t.Errorf("a refused form wrote:\n%s", f.calls(t))
+	}
+}
+
+func TestLabelsSplitAndJoin(t *testing.T) {
+	was := splitBody("Note.\nlabels: a,b, a\nparent: E-1")
+	if was.Labels != "a, b" || was.Notes != "Note." || was.Parent != "E-1" {
+		t.Fatalf("split = %+v", was)
+	}
+	now := was
+	now.Labels = ""
+	if got := joinBody(now, was); got != "Note.\nparent: E-1" {
+		t.Errorf("removing every label = %q", got)
+	}
+	// A labels line quoted in the notes is cleared by an empty one.
+	quoted := splitBody("Nota: labels: x\nlabels: x\n> labels: y")
+	quoted.Notes += "\nlabels: z"
+	now = quoted
+	now.Labels = ""
+	if got := joinBody(now, quoted); !strings.HasSuffix(got, "\nlabels:") {
+		t.Errorf("a quoted labels line must be cleared: %q", got)
+	}
+}

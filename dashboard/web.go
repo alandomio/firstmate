@@ -428,35 +428,61 @@ func statusOf(it Item, runs []Run, now time.Time) string {
 	return "pronto"
 }
 
-type section struct{ Title, Text string }
+// jiraBlock is the block bin/fm-jira-backlog.sh keeps at the end of a body:
+// a header line, the description quoted line by line, and a closing line.
+type jiraBlock struct {
+	Key, Type, Status, URL string
+	Text                   template.HTML
+}
 
-var heading = regexp.MustCompile(`^#{1,6}[ \t]+(.+)$`)
+var (
+	jiraStart = regexp.MustCompile(`^jira-sync: ([A-Z][A-Z0-9]*-[0-9]+) · (.*)$`)
+	jiraQuote = regexp.MustCompile(`^> ?`)
+)
 
-func sections(body string) []section {
-	var out []section
-	cur := section{Title: "Descrizione"}
-	flush := func() {
-		if cur.Text = strings.Trim(cur.Text, "\n"); strings.TrimSpace(cur.Text) != "" {
-			out = append(out, cur)
-		}
-	}
-	for _, line := range strings.Split(body, "\n") {
-		if m := heading.FindStringSubmatch(line); m != nil {
-			flush()
-			cur = section{Title: m[1]}
+// description renders a body without its key lines: the notes, and apart
+// the Jira description, unquoted, when the body carries a Jira block.
+func description(body string) (template.HTML, *jiraBlock) {
+	lines := strings.Split(body, "\n")
+	for i, line := range lines {
+		m := jiraStart.FindStringSubmatch(line)
+		if m == nil {
 			continue
 		}
-		cur.Text += line + "\n"
+		end := slices.Index(lines[i+1:], "jira-sync: fine "+m[1])
+		if end < 0 {
+			break
+		}
+		end += i + 1
+		j := &jiraBlock{Key: m[1]}
+		fields := strings.Split(m[2], " · ")
+		for k, f := range fields {
+			switch {
+			case webURL(f) != "":
+				j.URL = f
+			case k == 0:
+				j.Type = f
+			case k == 1:
+				j.Status = f
+			}
+		}
+		quoted := make([]string, 0, end-i-1)
+		for _, l := range lines[i+1 : end] {
+			quoted = append(quoted, jiraQuote.ReplaceAllString(l, ""))
+		}
+		j.Text = markdown(strings.Join(quoted, "\n"))
+		notes := strings.TrimSpace(strings.Join(slices.Concat(lines[:i], lines[end+1:]), "\n"))
+		return markdown(notes), j
 	}
-	flush()
-	return out
+	return markdown(strings.TrimSpace(body)), nil
 }
 
 type taskView struct {
 	Item     Item
 	Keys     Keys
 	Status   string
-	Sections []section
+	Notes    template.HTML
+	Jira     *jiraBlock
 	Parents  []*Node
 	Children []*Node
 	Blocks   []Item
@@ -470,6 +496,7 @@ type taskView struct {
 	Token    string
 	Verified map[string]string // when the last verification request went, by run home ("" for the task)
 	Editable bool              // the edit form is offered
+	Edit     *editView         // the in-place forms; nil when the full text was not read
 	NoClose  string            // why it cannot be closed from here; "" means it can
 	Edited   []Edited
 }
@@ -497,8 +524,10 @@ func (s *Server) task(w http.ResponseWriter, r *http.Request) {
 	} else {
 		it = full
 	}
-	keys, body := parseKeys(it.Body)
-	v := taskView{Item: it, Keys: keys, Sections: sections(body), Runs: runsOf(snap, it)}
+	keys, _ := parseKeys(it.keyBody())
+	_, body := parseKeys(it.Body)
+	v := taskView{Item: it, Keys: keys, Runs: runsOf(snap, it)}
+	v.Notes, v.Jira = description(body)
 	v.Status = statusOf(it, v.Runs, s.now())
 	v.Token = s.token
 	v.Verified = map[string]string{}
@@ -509,6 +538,11 @@ func (s *Server) task(w http.ResponseWriter, r *http.Request) {
 	}
 	if _, err := editable(snap, it.Home, it.ID); err == nil {
 		v.Editable = true
+		if !it.Cut {
+			e := s.editForm(snap, editView{Level: levelOf(it), Home: it.Home, ID: it.ID, Title: it.Title, Repo: it.Repo,
+				Priority: it.Priority, Text: splitBody(it.Body), Version: version(it)})
+			v.Edit = &e
+		}
 		if err := closable(it, v.Runs); err != nil {
 			v.NoClose = err.Error()
 		}
@@ -565,6 +599,12 @@ func (s *Server) task(w http.ResponseWriter, r *http.Request) {
 	}
 	p.Data = v
 	s.render(w, "task", p)
+}
+
+// fieldArgs passes the task page and the fields of one in-place form.
+type fieldArgs struct {
+	View   taskView
+	Fields string
 }
 
 // verifyArgs passes the task page and one run home to the verify form.
@@ -776,7 +816,15 @@ func (s *Server) funcs() template.FuncMap {
 		"args":       func(n *Node, status map[*Node]string) nodeArgs { return nodeArgs{n, status} },
 		"list":       func(v ...string) []string { return v },
 		"verifyArgs": func(v taskView, runHome string) verifyArgs { return verifyArgs{v, runHome} },
-		"node":       func(it Item) *Node { return &Node{Item: it} },
+		"fields":     func(v taskView, campi string) fieldArgs { return fieldArgs{v, campi} },
+		"request": func() string {
+			t, _ := newToken()
+			return t
+		},
+		"without": func(list []string, drop string) string {
+			return strings.Join(slices.DeleteFunc(slices.Clone(list), func(l string) bool { return l == drop }), ", ")
+		},
+		"node": func(it Item) *Node { return &Node{Item: it} },
 		"dict": func(kv ...string) map[string]string {
 			m := map[string]string{}
 			for i := 0; i+1 < len(kv); i += 2 {

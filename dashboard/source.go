@@ -9,10 +9,12 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -38,16 +40,22 @@ var (
 	crewStateReport = regexp.MustCompile(`^state: (\S+)(?: · source: [^·]+)?(?: · (.*))?$`)
 )
 
-var processes = make(chan struct{}, parallelism)
+var (
+	processes = make(chan struct{}, parallelism)
+	// Backlog reads have their own few slots, so the plan never waits behind
+	// the slower execution reads of a busy machine.
+	backlogProcesses = make(chan struct{}, 4)
+)
 
 // Source loads snapshots from the firstmate homes on this machine.
 type Source struct {
 	Root string // code root holding bin/
 	Home string // main FM_HOME
 
-	mu    sync.Mutex
-	cache map[string]map[string]string // full records of items list truncates
-	folds map[string]foldedLog         // open decisions per status log
+	mu       sync.Mutex
+	cache    map[string]map[string]string // full records of items list truncates
+	archived map[string]archiveRead       // last archive read per home
+	folds    map[string]foldedLog         // open decisions per status log
 }
 
 func (s *Source) Load(ctx context.Context) *Snapshot {
@@ -170,13 +178,22 @@ func run(ctx context.Context, dir string, env []string, name string, args ...str
 }
 
 func runFor(ctx context.Context, limit time.Duration, dir string, env []string, name string, args ...string) (string, error) {
+	return runIn(processes, ctx, limit, dir, env, name, args...)
+}
+
+// readBacklog runs one tasks-axi read of a backlog.
+func readBacklog(ctx context.Context, dir string, env []string, name string, args ...string) (string, error) {
+	return runIn(backlogProcesses, ctx, readTimeout, dir, env, name, args...)
+}
+
+func runIn(slots chan struct{}, ctx context.Context, limit time.Duration, dir string, env []string, name string, args ...string) (string, error) {
 	// One shared limit, so concurrent homes do not multiply the process count.
 	select {
-	case processes <- struct{}{}:
+	case slots <- struct{}{}:
 	case <-ctx.Done():
 		return "", ctx.Err()
 	}
-	defer func() { <-processes }()
+	defer func() { <-slots }()
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
@@ -223,19 +240,31 @@ func (s *Source) backlog(ctx context.Context, h Home) ([]Item, error) {
 	}
 	wrapper := filepath.Join(s.Root, "bin", "fm-tasks-axi.sh")
 	return s.read(ctx, h.Name, false, listFields, reader{cacheKey: key, call: func(ctx context.Context, args ...string) (string, error) {
-		return run(ctx, h.Path, homeEnv(h.Path), wrapper, args...)
+		return readBacklog(ctx, h.Path, homeEnv(h.Path), wrapper, args...)
 	}})
 }
 
 // archive reads done items pruned from the backlog. tasks-axi cannot list the
 // archive's own section headings, so it reads a temporary copy in which only
-// those headings are renamed; tasks-axi still does all of the parsing.
+// those headings are renamed, as a markdown backlog of its own through
+// bin/fm-tasks-axi.sh; tasks-axi still does all of the parsing. Archived
+// records do not change, so a read is kept until the archive file changes.
 func (s *Source) archive(ctx context.Context, h Home) ([]Item, error) {
 	path := filepath.Join(h.Path, "data", "done-archive.md")
-	raw, err := os.ReadFile(path)
+	version, err := fileVersion(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	kept, ok := s.archived[h.Name]
+	s.mu.Unlock()
+	if ok && kept.version == version {
+		return kept.items, nil
+	}
+	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
@@ -244,21 +273,39 @@ func (s *Source) archive(ctx context.Context, h Home) ([]Item, error) {
 		return nil, err
 	}
 	defer os.RemoveAll(tmp)
-	if err := os.WriteFile(filepath.Join(tmp, "closed.md"), archiveHeading.ReplaceAll(raw, []byte("## Done")), 0o600); err != nil {
+	data := filepath.Join(tmp, "data")
+	if err := os.Mkdir(data, 0o700); err != nil {
 		return nil, err
 	}
-	env := homeEnv(h.Path)
-	// Archived records do not change, and reading one in full is slow on a large
-	// archive, so they are cached by what list shows of them (text and length)
-	// and survive later pruning into the same file.
-	key := func(row map[string]string) string { return path + "\x00" + row["id"] + "\x00" + row["body"] }
-	return s.read(ctx, h.Name, true, archiveFields, reader{cacheKey: key, call: func(ctx context.Context, args ...string) (string, error) {
-		return run(ctx, tmp, env, "tasks-axi", append(args, "--file", "closed.md")...)
+	if err := os.WriteFile(filepath.Join(data, "backlog.md"), archiveHeading.ReplaceAll(raw, []byte("## Done")), 0o600); err != nil {
+		return nil, err
+	}
+	env := append(homeEnv(h.Path), "FM_DATA_OVERRIDE="+data, "TASKS_AXI_BACKEND=markdown")
+	wrapper := filepath.Join(s.Root, "bin", "fm-tasks-axi.sh")
+	items, err := s.read(ctx, h.Name, true, archiveFields, reader{cacheKey: func(map[string]string) string { return "" }, call: func(ctx context.Context, args ...string) (string, error) {
+		return readBacklog(ctx, tmp, env, wrapper, args...)
 	}})
+	if err == nil {
+		s.mu.Lock()
+		if s.archived == nil {
+			s.archived = map[string]archiveRead{}
+		}
+		s.archived[h.Name] = archiveRead{version, items}
+		s.mu.Unlock()
+	}
+	return items, err
 }
 
-// read lists one file and re-reads in full the items whose body list truncated,
-// because the plan's key lines may sit past the cut.
+type archiveRead struct {
+	version string
+	items   []Item
+}
+
+// read lists one file. A body list cut short keeps its excerpt, and its key
+// lines, which may sit past the cut, come whole from one more list that
+// carries only the key lines of every body. A captain card is read in full,
+// because it shows its whole title and text; so is any cut body whose key
+// lines that list could not give.
 func (s *Source) read(ctx context.Context, home string, archived bool, fields string, r reader) ([]Item, error) {
 	out, err := r.call(ctx, "list", "--fields", fields)
 	if err != nil {
@@ -268,27 +315,62 @@ func (s *Source) read(ctx context.Context, home string, archived bool, fields st
 	if err != nil {
 		return nil, err
 	}
+	var keys map[string]string
+	if slices.ContainsFunc(rows, func(row map[string]string) bool { return truncationHint.MatchString(row["body"]) }) {
+		if keys, err = keyBodies(ctx, r); err != nil {
+			log.Printf("%s: key lines not listed, reading cut items one by one: %v", home, err)
+		}
+	}
 	items := make([]Item, len(rows))
 	errs := make([]error, len(rows))
 	forEach(parallelism, len(rows), func(i int) {
 		row := rows[i]
-		// A captain card shows its whole title too.
-		cutTitle := row["hold_kind"] == "captain" && truncationHint.MatchString(row["title"])
-		if cutTitle || truncationHint.MatchString(row["body"]) {
+		captain := row["hold_kind"] == "captain"
+		cutTitle := captain && truncationHint.MatchString(row["title"])
+		cutBody := truncationHint.MatchString(row["body"])
+		keyText, listed := keys[row["id"]]
+		if cutTitle || cutBody && (captain || !listed) {
 			full, err := s.full(ctx, r, row)
 			if err != nil {
 				errs[i] = err
-				row["body"] = truncationHint.ReplaceAllString(row["body"], "…")
 			} else {
-				row["body"] = full["body"]
+				row["body"], cutBody = full["body"], false
 				if cutTitle {
 					row["title"] = full["title"]
 				}
 			}
 		}
 		items[i] = itemFrom(home, archived, row)
+		if cutBody {
+			items[i].Body = truncationHint.ReplaceAllString(row["body"], "…")
+			items[i].Cut, items[i].KeyText = true, keyText
+			if !listed {
+				items[i].KeyText = items[i].Body // the best this read has
+			}
+		}
 	})
 	return items, errors.Join(errs...)
+}
+
+// keyBodies maps each id to the key lines of its body, through
+// bin/fm-tasks-axi.sh list --body-keys. An id whose key lines are themselves
+// cut is left out, so it is read in full.
+func keyBodies(ctx context.Context, r reader) (map[string]string, error) {
+	out, err := r.call(ctx, "list", "--fields", "body", "--body-keys", strings.Join(planKeys, ","))
+	if err != nil {
+		return nil, err
+	}
+	rows, err := parseTable(out)
+	if err != nil {
+		return nil, err
+	}
+	keys := map[string]string{}
+	for _, row := range rows {
+		if !truncationHint.MatchString(row["body"]) {
+			keys[row["id"]] = row["body"]
+		}
+	}
+	return keys, nil
 }
 
 func (s *Source) full(ctx context.Context, r reader, row map[string]string) (map[string]string, error) {
@@ -307,6 +389,9 @@ func (s *Source) full(ctx context.Context, r reader, row map[string]string) (map
 	if err != nil {
 		return nil, err
 	}
+	if key == "" {
+		return obj, nil
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.cache == nil || len(s.cache) > 5000 {
@@ -323,7 +408,7 @@ func (s *Source) FullItem(ctx context.Context, snap *Snapshot, it Item) (Item, e
 			continue
 		}
 		wrapper := filepath.Join(s.Root, "bin", "fm-tasks-axi.sh")
-		out, err := run(ctx, h.Path, homeEnv(h.Path), wrapper, "show", it.ID, "--full")
+		out, err := readBacklog(ctx, h.Path, homeEnv(h.Path), wrapper, "show", it.ID, "--full")
 		if err != nil {
 			return it, err
 		}
@@ -332,6 +417,7 @@ func (s *Source) FullItem(ctx context.Context, snap *Snapshot, it Item) (Item, e
 			return it, err
 		}
 		it.Title, it.Body = cleanTitle(obj["title"], it.Links), obj["body"]
+		it.Cut, it.KeyText = false, ""
 	}
 	return it, nil
 }
