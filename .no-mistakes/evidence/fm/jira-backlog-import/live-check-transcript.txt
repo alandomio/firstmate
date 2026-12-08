@@ -1,0 +1,26 @@
+$ check (tick 1, no export yet)
+jira-backlog: allineamento notturno dovuto: esporta i ticket Jira con il connettore seguendo bin/fm-jira-backlog.sh export-spec
+exit 0
+$ check (tick 2, same day: should be silent)
+exit 0
+$ check (tick 3, export present -> background apply)
+exit 0
+$ check (tick 4, reports summary once)
+jira-backlog: 1 nuovi
+exit 0
+$ check (tick 5, silent)
+exit 0
+--- backlog
+# Backlog
+
+## In flight
+
+## Queued
+- [ ] gop8-a - GOP-8: prima parte (since 2026-12-01)
+- [ ] gop8-b - GOP-8: seconda parte (since 2026-12-01)
+
+- [ ] GOP-9 - S GOP-9 (repo: GOPlanner) (kind: story) (since 2026-12-08)
+  jira-sync: GOP-9 · Story · Aperto · aperto · https://acme.atlassian.net/browse/GOP-9
+  jira-sync: fine GOP-9
+
+## Done

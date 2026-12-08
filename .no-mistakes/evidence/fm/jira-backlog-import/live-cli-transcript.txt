@@ -1,0 +1,154 @@
+$ fm-jira-backlog.sh export-spec
+jql: project in ("GOP", "SW", "IN") AND (statusCategory != Done OR issuetype = Epic OR resolutiondate >= "2026-11-08") ORDER BY key
+fields: summary,status,issuetype,parent,duedate,labels,description,project,resolutiondate,updated
+content format: markdown
+destination: /tmp/fmjb.YNiI/home/data/jira-backlog/exports/20261208-111121
+steps:
+  1. count the JQL's issues (search result mode count) and keep the total
+  2. save every result page, 100 issues each, as /tmp/fmjb.YNiI/home/data/jira-backlog/exports/20261208-111121/page-<n>.json, the search response unchanged
+  3. write /tmp/fmjb.YNiI/home/data/jira-backlog/exports/20261208-111121/manifest.json as {"total": <count>} only after every page is saved
+  4. the next check applies it, or run: bin/fm-jira-backlog.sh apply
+exit 0
+
+$ fm-jira-backlog.sh plan
+export: /tmp/fmjb.YNiI/home/data/jira-backlog/exports/20261208-020000 (5 issues)
+counts: epics=1 stories=1 tasks=1 merged=1 updated=1 closed=0 reopened=0 skipped=0 ambiguous=0 done_local=0 attention=0
+create epic GOP-20: Epic mappe
+create story GOP-22: Storia legenda
+create task SW-5: App login
+merge GOP-21 into map-redo
+update IN-3 (IN-3): title,body
+exit 0
+plan: backlog unchanged (byte-identical)
+
+$ fm-jira-backlog.sh apply
+export: /tmp/fmjb.YNiI/home/data/jira-backlog/exports/20261208-020000 (5 issues)
+counts: epics=1 stories=1 tasks=1 merged=1 updated=1 closed=0 reopened=0 skipped=0 ambiguous=0 done_local=0 attention=0
+create epic GOP-20: Epic mappe
+create story GOP-22: Storia legenda
+create task SW-5: App login
+merge GOP-21 into map-redo
+update IN-3 (IN-3): title,body
+exit 0
+
+--- backlog after apply
+# Backlog
+
+## In flight
+
+## Queued
+- [ ] map-redo - GOP-21 rifare la mappa (repo: GOPlanner) (kind: ship) (since 2026-12-01)
+  Nota del capitano: priorità alta.
+
+  jira-sync: GOP-21 · Task · In corso · aperto · https://acme.atlassian.net/browse/GOP-21
+  parent: GOP-20
+  labels: web, q1
+  > Mappa nuova.
+  > ## Acceptance criteria
+  > - zoom funziona
+  jira-sync: fine GOP-21
+
+- [ ] IN-3 - Indagine fornitori Jira (kind: scout) (since 2026-12-01)
+  jira-sync: IN-3 · Task · In corso · aperto · https://acme.atlassian.net/browse/IN-3
+  labels: web, q1
+  jira-sync: fine IN-3
+
+- [ ] GOP-20 - Epic mappe (repo: GOPlanner) (kind: epic) (since 2026-12-08)
+  jira-sync: GOP-20 · Epic · In corso · aperto · https://acme.atlassian.net/browse/GOP-20
+  target: 2027-01-15
+  commitment: data di scadenza su Jira
+  labels: web, q1
+  jira-sync: fine GOP-20
+
+- [ ] GOP-22 - Storia legenda (repo: GOPlanner) (kind: story) (since 2026-12-08)
+  jira-sync: GOP-22 · Story · In corso · aperto · https://acme.atlassian.net/browse/GOP-22
+  parent: GOP-20
+  target: 2026-12-30
+  commitment: data di scadenza su Jira
+  labels: web, q1
+  jira-sync: fine GOP-22
+
+- [ ] SW-5 - App login (repo: swapp) (kind: task) (since 2026-12-08)
+  jira-sync: SW-5 · Task · In corso · aperto · https://acme.atlassian.net/browse/SW-5
+  labels: web, q1
+  jira-sync: fine SW-5
+
+## Done
+
+$ fm-jira-backlog.sh apply (rerun)
+export: /tmp/fmjb.YNiI/home/data/jira-backlog/exports/20261208-020000 (5 issues)
+counts: epics=0 stories=0 tasks=0 merged=0 updated=0 closed=0 reopened=0 skipped=0 ambiguous=0 done_local=0 attention=0
+exit 0
+rerun: backlog byte-identical
+
+=== night 2: GOP-22 closed on Jira, SW-5 closed on Jira
+export: /tmp/fmjb.YNiI/home/data/jira-backlog/exports/20261209-020000 (5 issues)
+counts: epics=0 stories=0 tasks=0 merged=0 updated=4 closed=2 reopened=0 skipped=0 ambiguous=0 done_local=0 attention=0
+update GOP-20 (GOP-20): body
+update map-redo (GOP-21): body
+update GOP-22 (GOP-22): body
+update SW-5 (SW-5): body
+close GOP-22 (GOP-22: Fatto)
+close SW-5 (SW-5: Fatto)
+exit 0
+=== local ship of GOP-21 (Done here, still open on Jira) then night 3
+export: /tmp/fmjb.YNiI/home/data/jira-backlog/exports/20261210-020000 (5 issues)
+counts: epics=0 stories=0 tasks=0 merged=0 updated=1 closed=0 reopened=1 skipped=0 ambiguous=0 done_local=0 attention=1
+update GOP-22 (GOP-22): body
+reopen GOP-22
+attention map-redo: GOP-21 chiuso qui, ancora aperto su Jira
+exit 0
+
+--- backlog after night 3
+# Backlog
+
+## In flight
+
+## Queued
+- [ ] IN-3 - Indagine fornitori Jira (kind: scout) (since 2026-12-01)
+  jira-sync: IN-3 · Task · In corso · aperto · https://acme.atlassian.net/browse/IN-3
+  labels: web, q1
+  jira-sync: fine IN-3
+
+- [ ] GOP-20 - Epic mappe (repo: GOPlanner) (kind: epic) (since 2026-12-08)
+  jira-sync: GOP-20 · Epic · In corso · aperto · https://acme.atlassian.net/browse/GOP-20
+  target: 2027-01-20
+  commitment: data di scadenza su Jira
+  labels: web, q1
+  jira-sync: fine GOP-20
+
+- [ ] GOP-22 - Storia legenda (repo: GOPlanner) (kind: story)
+  jira-sync: GOP-22 · Story · In corso · aperto · https://acme.atlassian.net/browse/GOP-22
+  parent: GOP-20
+  target: 2026-12-30
+  commitment: data di scadenza su Jira
+  labels: web, q1
+  jira-sync: fine GOP-22
+## Done
+- [x] map-redo - GOP-21 rifare la mappa (repo: GOPlanner) (kind: ship) (done 2026-12-08)
+  Nota del capitano: priorità alta.
+
+  jira-sync: GOP-21 · Task · In corso · aperto · https://acme.atlassian.net/browse/GOP-21
+  parent: GOP-20
+  labels: web, q1
+  jira-sync: fine GOP-21
+- [x] SW-5 - App login (repo: swapp) (kind: task) (done 2026-12-08)
+  jira-sync: SW-5 · Task · Fatto · chiuso · https://acme.atlassian.net/browse/SW-5
+  labels: web, q1
+  jira-sync: fine SW-5
+
+=== adversarial: incomplete export (manifest total 9, 2 issues)
+fm-jira-backlog: export /tmp/fmjb.YNiI/home/data/jira-backlog/exports/20261211-020000 is incomplete: 2 distinct issues in 1 pages, manifest total 9
+exit 1
+refused export: backlog unchanged
+=== adversarial: issue outside configured projects
+fm-jira-backlog: export issue ZZ-1 is in project ZZ, outside config projects
+exit 1
+refused export: backlog unchanged
+
+=== adversarial: bad config hour "02:00" via check
+jira-backlog: configurazione illeggibile (/tmp/fmjb.YNiI/home/config/jira-backlog.json: projects must list Jira project keys such as "GOP")
+exit 0
+
+=== opt-out home: check prints nothing
+exit 0 (output above, empty = silent)
