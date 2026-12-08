@@ -56,14 +56,23 @@ class Home:
     def config(self):
         with open(self.config_path) as f:
             config = json.load(f)
+        if not isinstance(config, dict):
+            raise Fail(f"{self.config_path}: must hold a JSON object")
         projects = config.get("projects")
-        if not projects or not all(isinstance(p, str) and re.fullmatch(r"[A-Z][A-Z0-9]*", p)
-                                   for p in projects):
+        if not isinstance(projects, list) or not projects or not all(
+                isinstance(p, str) and re.fullmatch(r"[A-Z][A-Z0-9]*", p) for p in projects):
             raise Fail(f"{self.config_path}: projects must list Jira project keys such as \"GOP\"")
         if not str(config.get("site", "")).startswith("https://"):
             raise Fail(f"{self.config_path}: site must be the https:// address of the Jira site")
         config.setdefault("repo_of", {})
+        repo_of = config["repo_of"]
+        if not isinstance(repo_of, dict) or not all(
+                isinstance(k, str) and isinstance(v, str) for k, v in repo_of.items()):
+            raise Fail(f"{self.config_path}: repo_of must map project keys to repo names")
         config.setdefault("hour", 2)
+        hour = config["hour"]
+        if isinstance(hour, bool) or not isinstance(hour, int) or not 0 <= hour <= 23:
+            raise Fail(f"{self.config_path}: hour must be a whole number from 0 to 23")
         return config
 
 
@@ -284,7 +293,8 @@ def cut(text, limit, url):
 
 
 def render_block(issue, parent_id):
-    lines = [f"jira-sync: {issue['key']} · {issue['type']} · {issue['status']} · {issue['url']}"]
+    lines = [f"jira-sync: {issue['key']} · {issue['type']} · {issue['status']} · "
+             f"{'aperto' if issue['open'] else 'chiuso'} · {issue['url']}"]
     if parent_id:
         lines.append(f"parent: {parent_id}")
     if issue["due"]:
@@ -299,6 +309,14 @@ def render_block(issue, parent_id):
         lines.append(quote(cut(acceptance, ACCEPTANCE_MAX, issue["url"])))
     lines.append(BLOCK_END.format(issue["key"]))
     return "\n".join(lines)
+
+
+def recorded_closed(block):
+    """Whether a block written by an earlier apply recorded the issue as closed on Jira."""
+    if not block:
+        return False
+    fields = block.split("\n", 1)[0].split(" · ")
+    return len(fields) == 5 and fields[3] == "chiuso"
 
 
 def join_body(notes, block):
@@ -320,32 +338,27 @@ def build_plan(items, archive_ids, issues, config):
         mapped[key] = item
     ids = {item.id for item in items}
 
-    citing = {}
+    citing, done_citing = {}, {}
     for item in items:
-        if item.state == "done" or split_block(item)[1] is not None or KEY_ID.match(item.id):
+        if split_block(item)[1] is not None or KEY_ID.match(item.id):
             continue
         for key in item.cited_keys(projects):
-            citing.setdefault(key, []).append(item)
+            target = done_citing if item.state == "done" else citing
+            target.setdefault(key, []).append(item)
 
     wanted = {k for k, i in issues.items() if i["open"]}
     wanted |= {i["parent"] for k, i in issues.items() if k in wanted and i["parent"]}
 
     plan = {"create": [], "merge": [], "update": [], "close": [], "reopen": [],
-            "ambiguous": [], "not_open": [], "skipped": [], "attention": []}
+            "ambiguous": [], "done_local": [], "not_open": [], "skipped": [], "attention": []}
     merged = {}
     for key in sorted(wanted - set(mapped), key=key_order):
         if key not in issues:
             continue
         candidates = citing.get(key, [])
-        single = [c for c in candidates if c.cited_keys(projects) == [key]]
-        if len(candidates) == 1 and single and issues[key]["open"]:
-            merged[key] = single[0]
-    owners = {}
-    for key, item in merged.items():
-        owners.setdefault(item.id, []).append(key)
-    for key, item in list(merged.items()):
-        if len(owners[item.id]) > 1:
-            del merged[key]
+        if len(candidates) == 1 and candidates[0].cited_keys(projects) == [key] \
+                and issues[key]["open"]:
+            merged[key] = candidates[0]
 
     def item_for(key):
         if key in mapped:
@@ -371,8 +384,12 @@ def build_plan(items, archive_ids, issues, config):
         if key in archive_ids or key in ids:
             plan["skipped"].append((key, "id already used in the backlog or its archive"))
             continue
-        if len(citing.get(key, [])) > 0:
+        if citing.get(key):
             plan["ambiguous"].append((key, [c.id for c in citing[key]]))
+            continue
+        if issue["open"] and done_citing.get(key):
+            plan["done_local"].append((key, [c.id for c in done_citing[key]]))
+            continue
         plan["create"].append({"key": key, "title": issue["summary"], "kind": issue["kind"],
                                "repo": config["repo_of"].get(issue["project"]),
                                "body": block, "close": not issue["open"]})
@@ -392,7 +409,7 @@ def build_plan(items, archive_ids, issues, config):
         if item.id == key:
             if title_of(item) != issue["summary"]:
                 change["title"] = issue["summary"]
-            if item.kind != issue["kind"]:
+            if item.kind in ("epic", "story", "task") and item.kind != issue["kind"]:
                 change["kind"] = issue["kind"]
         if len(change) > 2:
             plan["update"].append(change)
@@ -403,7 +420,9 @@ def build_plan(items, archive_ids, issues, config):
                 why = "in corso" if item.state == "in_flight" else "in attesa del capitano"
                 plan["attention"].append(f"{item.id}: {key} chiuso su Jira ma {why} qui")
         elif issue["open"] and item.state == "done":
-            if item.id == key:
+            if not recorded_closed(old_block):
+                plan["attention"].append(f"{item.id}: {key} chiuso qui, ancora aperto su Jira")
+            elif item.id == key:
                 plan["reopen"].append({"key": key, "id": item.id})
             else:
                 plan["attention"].append(f"{item.id}: {key} riaperto su Jira, voce locale chiusa")
@@ -440,7 +459,8 @@ def counts(plan):
         "merged": len(plan["merge"]), "updated": len(plan["update"]),
         "closed": len(plan["close"]) + sum(1 for c in plan["create"] if c["close"]),
         "reopened": len(plan["reopen"]), "skipped": len(plan["skipped"]),
-        "ambiguous": len(plan["ambiguous"]), "attention": len(plan["attention"]),
+        "ambiguous": len(plan["ambiguous"]), "done_local": len(plan["done_local"]),
+        "attention": len(plan["attention"]),
     }
 
 
@@ -462,8 +482,10 @@ def report(plan, out):
     for key, why in plan["skipped"]:
         out.write(f"skipped {key}: {why}\n")
     for key, ids in plan["ambiguous"]:
-        out.write(f"ambiguous {key}: cited by {', '.join(ids)}; own item created, "
-                  "citing items left as they are\n")
+        out.write(f"ambiguous {key}: cited by {', '.join(ids)}; not imported, "
+                  "citing items left as they are; resolve by hand\n")
+    for key, ids in plan["done_local"]:
+        out.write(f"done locally, open on Jira {key}: cited by {', '.join(ids)}; not imported\n")
     for item_id in plan["multi_key_items"]:
         out.write(f"ambiguous item {item_id}: cites more than one key\n")
     for key, ids in plan["not_open"]:
@@ -635,7 +657,10 @@ def write_json(path, value):
 def export_spec(home, config):
     state = read_json(os.path.join(home.dir, "state.json"), {})
     applied = state.get("applied_at")
-    days = RESOLVED_LOOKBACK_DAYS if applied else FIRST_RESOLVED_LOOKBACK_DAYS
+    days = FIRST_RESOLVED_LOOKBACK_DAYS
+    if isinstance(applied, (int, float)) and not isinstance(applied, bool):
+        gap = (dt.date.today() - dt.date.fromtimestamp(applied)).days
+        days = min(max(gap, 0) + RESOLVED_LOOKBACK_DAYS, FIRST_RESOLVED_LOOKBACK_DAYS)
     since = (dt.date.today() - dt.timedelta(days=days)).isoformat()
     projects = ", ".join(f'"{p}"' for p in config["projects"])
     jql = (f"project in ({projects}) AND (statusCategory != Done OR issuetype = Epic "

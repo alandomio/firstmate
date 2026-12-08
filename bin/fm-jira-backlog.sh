@@ -26,8 +26,9 @@
 # and, written last, manifest.json {"total": <the JQL's issue count>}. An export
 # whose distinct issues differ from that total, or holding an issue outside the
 # configured projects, is refused whole. The JQL takes every open issue, every
-# epic, and issues resolved in the last 3 days (30 before the first apply), so a
-# ticket closed on Jira reaches the backlog as closed.
+# epic, and issues resolved since 3 days before the day of the last apply (at most
+# 30 days back, and 30 before the first apply), so a ticket closed on Jira reaches
+# the backlog as closed even after missed nights.
 #
 # What apply writes, keyed on the Jira key, through tasks-axi:
 #   - an open issue with no backlog item gets one whose id is the key, title the
@@ -35,16 +36,21 @@
 #     placed in Queued; a closed parent of an open issue is added and closed;
 #   - an issue cited in the title of exactly one open item, which cites no other
 #     key, is linked: that item keeps its id, title, and kind and gains the
-#     block below instead of a duplicate being created; when several items cite
-#     the key, or an item cites several keys, the key gets its own item and the
-#     citing items are left as they are and listed as ambiguous;
+#     block below instead of a duplicate being created; when several open items
+#     cite the key, or an open item cites several keys, the key is not imported:
+#     the citing items are left as they are and listed as ambiguous, to resolve
+#     by hand; an open issue cited only by Done items is not imported either and
+#     is listed as done locally, open on Jira;
 #   - an existing block whose Jira fields changed is rewritten; a key-id item
-#     also follows the summary and type;
+#     also follows the summary, and the type while its kind is epic, story, or
+#     task (a ship or scout keeps its kind);
 #   - an issue closed on Jira closes its Queued, not held item; an In flight or
-#     held one is only reported; a key-id item reopened on Jira is reopened.
+#     held one is only reported; a Done key-id item whose block recorded the issue
+#     closed is reopened when Jira reopens it; any other Done item whose issue is
+#     open on Jira is only reported.
 # Nothing else in a body is touched: the Jira fields live in one block at the end
 # of the body, rewritten whole, so its key lines are the last and win:
-#   jira-sync: <KEY> · <type> · <status> · <url>
+#   jira-sync: <KEY> · <type> · <status> · <aperto|chiuso> · <url>
 #   parent: <parent item id>          (when Jira has a parent)
 #   target: <Jira due date>           (when set; with commitment: data di scadenza su Jira)
 #   labels: <labels>
@@ -74,7 +80,7 @@
 #   projects   Jira project keys, e.g. ["GOP", "SW", "IN"] (required)
 #   site       https:// address of the Jira site (required)
 #   repo_of    {project key: backlog repo name}, optional
-#   hour       local hour from which the daily export is asked (default 2)
+#   hour       local hour, 0 to 23, from which the daily export is asked (default 2)
 #
 # Environment: FM_HOME and the FM_*_OVERRIDE variables resolve the home as in the
 # other bin/ scripts; FM_JIRA_BACKLOG_TASKS_AXI replaces the tasks-axi command.
