@@ -51,7 +51,10 @@
 # Nothing else in a body is touched: the Jira fields live in one block at the end
 # of the body, rewritten whole, so its key lines are the last and win:
 #   jira-sync: <KEY> · <type> · <status> · <aperto|chiuso> · <url>
-#   parent: <parent item id>          (when Jira has a parent)
+#   parent: <parent item id>          (when Jira has a parent and an item stands
+#                                      for it: its own, a linked one, or the single
+#                                      item citing it; otherwise left out and the
+#                                      child listed as ambiguous under the parent)
 #   target: <Jira due date>           (when set; with commitment: data di scadenza su Jira)
 #   labels: <labels>
 #   > <description, then acceptance criteria, quoted, each cut at 1500 characters>

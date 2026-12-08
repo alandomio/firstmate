@@ -85,6 +85,8 @@ first_export() {  # <home>
     "$(issue GOP-8 Task new 'Ottavo')" \
     "$(issue GOP-10 Task new 'Decimo')" \
     "$(issue GOP-11 Task new 'Esplorare')" \
+    "$(issue GOP-12 Story new 'Figlia di otto' GOP-8)" \
+    "$(issue GOP-13 Task new 'Figlia di dieci' GOP-10)" \
     "$(issue SW-7 Task new 'Software sette' GOP-9)" \
     "$(issue GOP-9 Epic 'done' 'Epic chiusa')"
 }
@@ -95,12 +97,13 @@ test_first_import_creates_links_and_is_idempotent() {
   first_export "$home"
   before=$(cat "$home/data/backlog.md")
   out=$(run "$home" plan) || fail "plan failed: $out"
-  assert_contains "$out" 'counts: epics=2 stories=0 tasks=2 merged=2 updated=1 closed=1 reopened=0 skipped=0 ambiguous=3 done_local=1' 'plan counts'
+  assert_contains "$out" 'counts: epics=2 stories=1 tasks=3 merged=2 updated=1 closed=1 reopened=0 skipped=0 ambiguous=3 done_local=1' 'plan counts'
   assert_contains "$out" 'merge GOP-2 into gop2-mappa' 'single citing item not linked'
   assert_contains "$out" 'ambiguous item doppio: cites more than one key' 'multi-key item not listed'
   assert_contains "$out" 'ambiguous GOP-3: cited by doppio; not imported' 'key of a multi-key item not listed'
   assert_contains "$out" 'ambiguous GOP-8: cited by gop8-a, gop8-b; not imported' 'key cited twice not listed'
   assert_contains "$out" 'done locally, open on Jira GOP-10: cited by gop10-fatto' 'done citing item not listed'
+  assert_contains "$out" 'ambiguous parent GOP-8: no single item stands for it; GOP-12 written without a parent line' 'orphaned child not listed'
   assert_equals "$before" "$(cat "$home/data/backlog.md")" 'plan wrote the backlog'
 
   out=$(run "$home" apply) || fail "apply failed: $out"
@@ -124,6 +127,8 @@ test_first_import_creates_links_and_is_idempotent() {
   assert_contains "$(body_of "$home" gop5-fix)" 'jira-sync: fine GOP-5' 'in-flight item not linked'
   assert_contains "$(body_of "$home" GOP-1)" $'target: 2026-12-20\ncommitment: data di scadenza su Jira' 'target missing'
   assert_contains "$(body_of "$home" GOP-6)" 'parent: GOP-1' 'created task without parent'
+  assert_not_contains "$(body_of "$home" GOP-12)" 'parent:' 'child of an unimported parent names a missing item'
+  assert_contains "$(body_of "$home" GOP-13)" 'parent: gop10-fatto' 'child not pointed to the single item citing its parent'
   assert_present "$home/data/jira-backlog/backups" 'live apply kept no backup'
 
   before=$(cat "$home/data/backlog.md")
@@ -251,7 +256,7 @@ test_check_asks_daily_applies_in_background_and_reports() {
   assert_equals '' "$(run "$home" check)" 'launching the apply printed something'
   wait_idle "$home"
   out=$(run "$home" check)
-  assert_contains "$out" 'jira-backlog: 4 nuovi, 2 collegati, 1 aggiornati, 1 chiusi' 'summary line'
+  assert_contains "$out" 'jira-backlog: 6 nuovi, 2 collegati, 1 aggiornati, 1 chiusi' 'summary line'
   assert_equals '' "$(run "$home" check)" 'summary repeated'
 
   export_dir "$home" 20261209-010000 "$(issue GOP-4 Task new 'Quarto')"

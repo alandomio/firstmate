@@ -350,7 +350,8 @@ def build_plan(items, archive_ids, issues, config):
     wanted |= {i["parent"] for k, i in issues.items() if k in wanted and i["parent"]}
 
     plan = {"create": [], "merge": [], "update": [], "close": [], "reopen": [],
-            "ambiguous": [], "done_local": [], "not_open": [], "skipped": [], "attention": []}
+            "ambiguous": [], "done_local": [], "orphans": {}, "not_open": [], "skipped": [],
+            "attention": []}
     merged = {}
     for key in sorted(wanted - set(mapped), key=key_order):
         if key not in issues:
@@ -360,25 +361,37 @@ def build_plan(items, archive_ids, issues, config):
                 and issues[key]["open"]:
             merged[key] = candidates[0]
 
-    def item_for(key):
+    def created(key):
+        return key in wanted and key in issues and not citing.get(key) \
+            and not (issues[key]["open"] and done_citing.get(key))
+
+    def parent_for(child_id, key):
+        """The id of the item standing for parent key, or None when no item does."""
+        if not key:
+            return None
         if key in mapped:
             return mapped[key].id
         if key in merged:
             return merged[key].id
-        return key
+        if key in archive_ids or key in ids or created(key):
+            return key
+        cites = citing.get(key, []) + done_citing.get(key, [])
+        if len(cites) == 1:
+            return cites[0].id
+        plan["orphans"].setdefault(key, []).append(child_id)
+        return None
 
     for key in sorted(wanted, key=key_order):
         if key not in issues:
             plan["skipped"].append((key, "parent not in the export"))
             continue
-        issue = issues[key]
-        parent = item_for(issue["parent"]) if issue["parent"] else None
-        block = render_block(issue, parent)
         if key in mapped:
             continue
+        issue = issues[key]
         if key in merged:
             item = merged[key]
             notes, _, _ = split_block(item)
+            block = render_block(issue, parent_for(item.id, issue["parent"]))
             plan["merge"].append({"key": key, "id": item.id, "body": join_body(notes, block)})
             continue
         if key in archive_ids or key in ids:
@@ -387,9 +400,10 @@ def build_plan(items, archive_ids, issues, config):
         if citing.get(key):
             plan["ambiguous"].append((key, [c.id for c in citing[key]]))
             continue
-        if issue["open"] and done_citing.get(key):
+        if not created(key):
             plan["done_local"].append((key, [c.id for c in done_citing[key]]))
             continue
+        block = render_block(issue, parent_for(key, issue["parent"]))
         plan["create"].append({"key": key, "title": issue["summary"], "kind": issue["kind"],
                                "repo": config["repo_of"].get(issue["project"]),
                                "body": block, "close": not issue["open"]})
@@ -401,8 +415,7 @@ def build_plan(items, archive_ids, issues, config):
                 plan["attention"].append(f"{item.id}: {key} assente dall'export")
             continue
         notes, _, old_block = split_block(item)
-        parent = item_for(issue["parent"]) if issue["parent"] else None
-        block = render_block(issue, parent)
+        block = render_block(issue, parent_for(item.id, issue["parent"]))
         change = {"key": key, "id": item.id}
         if old_block != block:
             change["body"] = join_body(notes, block)
@@ -486,6 +499,9 @@ def report(plan, out):
                   "citing items left as they are; resolve by hand\n")
     for key, ids in plan["done_local"]:
         out.write(f"done locally, open on Jira {key}: cited by {', '.join(ids)}; not imported\n")
+    for key, children in sorted(plan["orphans"].items(), key=lambda kv: key_order(kv[0])):
+        out.write(f"ambiguous parent {key}: no single item stands for it; "
+                  f"{', '.join(children)} written without a parent line\n")
     for item_id in plan["multi_key_items"]:
         out.write(f"ambiguous item {item_id}: cites more than one key\n")
     for key, ids in plan["not_open"]:
