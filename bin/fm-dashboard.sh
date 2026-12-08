@@ -20,8 +20,9 @@
 # Pages: /serve-te, /board, /piano, /task/<home>/<id>, and the plan forms
 # /piano/nuovo and /task/<home>/<id>/modifica. A Board card opens its task
 # page in a dialog over the board. Board's "In corso" holds only in-flight
-# items with a run bin/fm-crew-state.sh reads as working or paused; an
-# in-flight item with no such run and no pull request sits in "Da chiudere".
+# items with a run bin/fm-crew-state.sh reads as working or paused, or cannot
+# read (marked "stato non leggibile"); an in-flight item whose runs all read
+# as finished, or with no run, and no pull request sits in "Da chiudere".
 # It reads $FM_HOME (default: this checkout) through bin/fm-tasks-axi.sh,
 # tasks-axi, state/*.meta, state/*.status, the open-decision fold of
 # bin/fm-classify-lib.sh, bin/fm-crew-state.sh and `no-mistakes axi

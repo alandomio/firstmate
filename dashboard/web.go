@@ -412,6 +412,9 @@ func statusOf(it Item, runs []Run, now time.Time) string {
 	}
 	switch column(Item{State: it.State, Held: it.Held, HoldKind: it.HoldKind, BlockedBy: it.BlockedBy}, runs, now.Format(time.DateOnly)) {
 	case colActive:
+		if unreadable(runs) {
+			return "in corso · stato non leggibile"
+		}
 		return "in corso"
 	case colWaiting:
 		return "in attesa"
@@ -757,7 +760,7 @@ func (s *Server) funcs() template.FuncMap {
 				return "ok"
 			case "working", "in corso", "in revisione":
 				return "wip"
-			case "parked", "paused", "in attesa", "da chiudere":
+			case "parked", "paused", "in attesa", "da chiudere", "in corso · stato non leggibile":
 				return "att"
 			case "blocked", "failed", "bloccato", "0", "P0":
 				return "ko"

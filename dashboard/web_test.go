@@ -90,7 +90,7 @@ func getPage(t *testing.T, path string, want ...string) string {
 
 func TestBoardPage(t *testing.T) {
 	body := getPage(t, "/board",
-		"Serve te", "Pronti · 2", "In corso · 1", "In attesa di risposta · 1", "In revisione · 1", "Bloccati · 1", "Da chiudere · 2", "Chiusi oggi · 1",
+		"Serve te", "Pronti · 2", "In corso · 2", "In attesa di risposta · 1", "In revisione · 1", "Bloccati · 1", "Da chiudere · 1", "Chiusi oggi · 1",
 		`href="/task/principale/SW-3"`, "prove in corso",
 		`href="https://gitlab.com/example/demo/-/merge_requests/12"`, "MR !12",
 		`href="https://gitlab.com/example/demo/-/merge_requests/12/pipelines"`,
@@ -106,6 +106,11 @@ func TestBoardPage(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("board lacks %q: a card must open in the dialog", want)
 		}
+	}
+	active := body[strings.Index(body, `id="col-corso"`):strings.Index(body, `id="col-attesa"`)]
+	card := active[strings.Index(active, `data-scheda="/task/principale/SW-14"`):]
+	if !strings.Contains(card[:strings.Index(card, "</article>")], "stato non leggibile") {
+		t.Error("an in-flight item with an unreadable run must sit in In corso marked stato non leggibile")
 	}
 	if task := getPage(t, "/task/principale/SW-3", `class="scheda"`); strings.Contains(task, `<dialog`) {
 		t.Error("the dialog belongs to the board only")
@@ -139,6 +144,7 @@ func TestTaskPage(t *testing.T) {
 		t.Error("a backlog body reached the page unescaped")
 	}
 	getPage(t, "/task/principale/SW-5", "serve una risposta", "in attesa")
+	getPage(t, "/task/principale/SW-14", "in corso · stato non leggibile")
 	getPage(t, "/task/principale/SW-1", "1/4 task chiusi", "Data a rischio")
 	if w := request(t, http.MethodGet, "/task/principale/nope", "100.64.0.1"); w.Code != http.StatusNotFound {
 		t.Errorf("unknown task = %d", w.Code)

@@ -13,6 +13,7 @@
 <div>{{.Title}}</div>
 {{if ne .Home "principale"}}<span class="tag">{{.Home}}</span>{{end}}
 {{with .Risk}}<span class="tag ko" title="{{risk .}}">data a rischio · {{.ID}}</span>{{end}}
+{{if .Unreadable}}<span class="tag att">stato non leggibile</span>{{end}}
 {{if .BlockedBy}}<span class="tag att">dipende da {{join .BlockedBy}}</span>{{end}}
 {{if and .Held (ne .State "done")}}<span class="tag att">{{if eq .HoldKind "captain"}}decisione in attesa{{else}}in sospeso{{with .HoldKind}} · {{.}}{{end}}{{end}}</span>{{end}}
 {{range .Links}}{{if eq .Kind "pr"}}<div class="row">{{template "change" .URL}}</div>{{end}}{{end}}
