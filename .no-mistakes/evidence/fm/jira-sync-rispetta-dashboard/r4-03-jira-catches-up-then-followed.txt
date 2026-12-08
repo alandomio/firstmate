@@ -1,0 +1,22 @@
+$ apply  # Jira catches up: GOP-3 parent GOP-2, due 2027-02-01 (the dashboard values)
+export: /tmp/fmr4.nMKS/A/data/jira-backlog/exports/20261210-010000 (5 issues)
+counts: epics=0 stories=0 tasks=0 merged=0 updated=1 closed=0 reopened=0 skipped=0 ambiguous=0 done_local=0 attention=0
+update GOP-3 (GOP-3): body
+kept GOP-1 (GOP-1): commitment edited here, left as they are
+kept GOP-4 (GOP-4): labels,text edited here, left as they are
+GOP-3 effective target=2027-02-01 parent=GOP-2
+
+$ apply  # Jira then moves GOP-3 due to 2027-03-01
+export: /tmp/fmr4.nMKS/A/data/jira-backlog/exports/20261211-010000 (5 issues)
+counts: epics=0 stories=0 tasks=0 merged=0 updated=1 closed=0 reopened=0 skipped=0 ambiguous=0 done_local=0 attention=0
+update GOP-3 (GOP-3): body
+kept GOP-1 (GOP-1): commitment edited here, left as they are
+kept GOP-4 (GOP-4): labels,text edited here, left as they are
+GOP-3 effective target=2027-03-01 parent=GOP-2
+jira-sync: GOP-3 · Story · Da completare · aperto · https://example.atlassian.net/browse/GOP-3
+parent: GOP-2
+target: 2027-03-01
+commitment: data di scadenza su Jira
+labels: web
+jira-sync: fine GOP-3
+

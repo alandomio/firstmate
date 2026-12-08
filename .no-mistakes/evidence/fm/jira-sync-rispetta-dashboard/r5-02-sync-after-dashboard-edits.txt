@@ -1,0 +1,25 @@
+$ fm-jira-backlog.sh apply   # Jira night 2: GOP-5 renamed + labels mobile, GOP-6 due 2027-01-10 -> 2027-01-20; dashboard edits on GOP-1 (target+commitment), GOP-3 (parent->GOP-2, commitment only), GOP-4 (labels, quoted text), GOP-6 (notes only)
+export: /tmp/fmr5.ExHr/A/data/jira-backlog/exports/20261209-010000 (6 issues)
+counts: epics=0 stories=0 tasks=0 merged=0 updated=4 closed=0 reopened=0 skipped=0 ambiguous=0 done_local=0 attention=0
+update GOP-3 (GOP-3): body
+update GOP-4 (GOP-4): body
+update GOP-5 (GOP-5): title,body
+update GOP-6 (GOP-6): body
+kept GOP-1 (GOP-1): commitment,target edited here, left as they are
+kept GOP-3 (GOP-3): commitment,parent edited here, left as they are
+kept GOP-4 (GOP-4): labels,text edited here, left as they are
+exit=0
+GOP-1 effective: parent= target=2027-03-31 commitment=promessa al cliente labels=web 
+GOP-3 effective: parent=GOP-2 target=2026-12-22 commitment=promessa al cliente labels=web   > Testo tre. 
+GOP-4 effective: parent=GOP-3 target= commitment= labels=web, urgente   > Fare la mappa blu. 
+GOP-5 effective: parent=GOP-3 target= commitment= labels=mobile   > Testo cinque. 
+GOP-6 effective: parent=GOP-1 target=2027-01-20 commitment=data di scadenza su Jira labels=web   > Testo sei. 
+- [ ] GOP-5 - Quinto rinominato (repo: GOPlanner) (kind: task) (since 2026-12-09)
+
+$ fm-jira-backlog.sh apply   # same export again
+export: /tmp/fmr5.ExHr/A/data/jira-backlog/exports/20261209-010000 (6 issues)
+counts: epics=0 stories=0 tasks=0 merged=0 updated=0 closed=0 reopened=0 skipped=0 ambiguous=0 done_local=0 attention=0
+kept GOP-1 (GOP-1): commitment,target edited here, left as they are
+kept GOP-3 (GOP-3): commitment,parent edited here, left as they are
+kept GOP-4 (GOP-4): labels,text edited here, left as they are
+exit=0

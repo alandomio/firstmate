@@ -1,0 +1,13 @@
+# dashboard: notes save on GOP-1 (target 2027-02-15 moved out unchanged); labels on GOP-2 -> "web, urgente"; then synced.json removed; Jira moves GOP-1 due to 2027-03-01
+$ apply
+export: /tmp/fmr4.nMKS/B/data/jira-backlog/exports/20261209-010000 (2 issues)
+counts: epics=0 stories=0 tasks=0 merged=0 updated=2 closed=0 reopened=0 skipped=0 ambiguous=0 done_local=0 attention=0
+update GOP-1 (GOP-1): body
+update GOP-2 (GOP-2): body
+kept GOP-1 (GOP-1): target edited here, left as they are
+GOP-1 effective target=2027-02-15 (Jira 2027-03-01)
+GOP-2 effective labels=web (dashboard 'web, urgente')
+$ plan (next run, record now exists)
+export: /tmp/fmr4.nMKS/B/data/jira-backlog/exports/20261209-010000 (2 issues)
+counts: epics=0 stories=0 tasks=0 merged=0 updated=0 closed=0 reopened=0 skipped=0 ambiguous=0 done_local=0 attention=0
+kept GOP-1 (GOP-1): target edited here, left as they are

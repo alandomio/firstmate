@@ -1,0 +1,7 @@
+$ fm-jira-backlog.sh plan   # rerun, same Jira
+export: /tmp/fmjb-lab2.czfq6h/home/data/jira-backlog/exports/20261209-020000 (7 issues)
+counts: epics=0 stories=0 tasks=0 merged=0 updated=0 closed=0 reopened=0 skipped=0 ambiguous=0 done_local=0 attention=0
+kept GOP-4 (GOP-4): labels,parent,text edited here, left as they are
+kept GOP-6 (GOP-6): commitment edited here, left as they are
+kept GOP-7 (GOP-7): commitment,target edited here, left as they are
+exit=0

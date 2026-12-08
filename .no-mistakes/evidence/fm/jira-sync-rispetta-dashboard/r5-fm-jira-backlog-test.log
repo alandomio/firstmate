@@ -1,0 +1,8 @@
+ok - first import creates, links, keeps notes, and a rerun changes nothing
+ok - Jira changes update, close, reopen only what Jira reopened, and report busy local items
+ok - an incomplete export, a tasks-axi failure, or a concurrent edit writes nothing
+ok - dashboard edits survive the sync, unedited fields follow Jira, new tickets arrive
+ok - a commitment edited alone survives and lines a save moved out unchanged follow Jira
+ok - with no record, every field that differs from Jira is kept and listed once
+ok - the export window spans missed nights and a malformed config is refused in one line
+ok - check asks once a day, applies new exports in the background, and reports once

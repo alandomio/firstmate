@@ -1,0 +1,24 @@
+# dashboard: notes-only save on GOP-1 (target 2027-02-15 moved out of the block unchanged); GOP-2 labels -> "web, urgente" and quoted text "rossa"->"blu" inside the block
+# then data/jira-backlog/synced.json removed (first apply after upgrade); Jira moves GOP-1 due to 2027-03-01 and renames GOP-3
+$ fm-jira-backlog.sh apply
+export: /tmp/fmr5.ExHr/B/data/jira-backlog/exports/20261209-010000 (3 issues)
+counts: epics=0 stories=0 tasks=0 merged=0 updated=2 closed=0 reopened=0 skipped=0 ambiguous=0 done_local=0 attention=0
+update GOP-1 (GOP-1): body
+update GOP-2 (GOP-2): body
+kept GOP-1 (GOP-1): target edited here, left as they are
+kept GOP-2 (GOP-2): labels,text edited here, left as they are
+kept GOP-3 (GOP-3): title edited here, left as they are
+exit=0
+GOP-1 effective: parent= target=2027-02-15 labels=web   > Testo uno. 
+GOP-2 effective: parent=GOP-1 target= labels=web, urgente   > Mappa blu. 
+GOP-3 effective: parent=GOP-1 target= labels=web   > Testo tre. 
+- [ ] GOP-3 - Tre (repo: GOPlanner) (kind: task) (since 2026-12-09)
+/tmp/fmr5.ExHr/B/data/jira-backlog/synced.json
+
+$ fm-jira-backlog.sh plan   # next run, record exists
+export: /tmp/fmr5.ExHr/B/data/jira-backlog/exports/20261209-010000 (3 issues)
+counts: epics=0 stories=0 tasks=0 merged=0 updated=0 closed=0 reopened=0 skipped=0 ambiguous=0 done_local=0 attention=0
+kept GOP-1 (GOP-1): target edited here, left as they are
+kept GOP-2 (GOP-2): labels,text edited here, left as they are
+kept GOP-3 (GOP-3): title edited here, left as they are
+exit=0

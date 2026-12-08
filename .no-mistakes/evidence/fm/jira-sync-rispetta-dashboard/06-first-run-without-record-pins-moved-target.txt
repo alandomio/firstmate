@@ -1,0 +1,19 @@
+export: /tmp/fmjb-lab.TdMAwG/home/data/jira-backlog/exports/20261212-010000 (5 issues)
+counts: epics=0 stories=0 tasks=0 merged=0 updated=2 closed=0 reopened=0 skipped=0 ambiguous=0 done_local=0 attention=0
+update GOP-4 (GOP-4): body
+update GOP-7 (GOP-7): body
+kept GOP-3 (GOP-3): commitment edited here, left as they are
+kept GOP-4 (GOP-4): parent edited here, left as they are
+kept GOP-7 (GOP-7): target edited here, left as they are
+
+- [ ] GOP-7 - Epic altra (repo: GOPlanner) (kind: epic) (since 2026-12-08)
+  Nota del capitano.
+  target: 2027-02-01
+
+  jira-sync: GOP-7 · Epic · Da completare · aperto · https://example.atlassian.net/browse/GOP-7
+  commitment: data di scadenza su Jira
+  labels: web
+  jira-sync: fine GOP-7
+
+-- next plan:
+kept GOP-7 (GOP-7): target edited here, left as they are

@@ -1,0 +1,20 @@
+# Jira moves GOP-7 due to 2027-04-01 after having caught up with the dashboard target
+$ fm-jira-backlog.sh apply
+export: /tmp/fmjb-lab2.czfq6h/home/data/jira-backlog/exports/20261211-010000 (7 issues)
+counts: epics=0 stories=0 tasks=0 merged=0 updated=1 closed=0 reopened=0 skipped=0 ambiguous=0 done_local=0 attention=0
+update GOP-7 (GOP-7): body
+kept GOP-4 (GOP-4): labels,parent,text edited here, left as they are
+kept GOP-6 (GOP-6): commitment edited here, left as they are
+kept GOP-7 (GOP-7): commitment edited here, left as they are
+exit=0
+- [ ] GOP-7 - Storia sette (repo: GOPlanner) (kind: story) (since 2026-12-08)
+  commitment: demo interna
+
+  jira-sync: GOP-7 · Story · Da completare · aperto · https://example.atlassian.net/browse/GOP-7
+  parent: GOP-2
+  target: 2027-04-01
+  labels: web
+  > Testo sette
+  jira-sync: fine GOP-7
+
+## Done

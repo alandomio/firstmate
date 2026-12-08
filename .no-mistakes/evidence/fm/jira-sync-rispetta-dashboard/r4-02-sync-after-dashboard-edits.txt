@@ -1,0 +1,58 @@
+$ fm-jira-backlog.sh apply   # Jira: GOP-2 due cleared, GOP-3 due 2027-01-15, GOP-5 renamed + labels mobile
+export: /tmp/fmr4.nMKS/A/data/jira-backlog/exports/20261209-010000 (5 issues)
+counts: epics=0 stories=0 tasks=0 merged=0 updated=5 closed=0 reopened=0 skipped=0 ambiguous=0 done_local=0 attention=0
+update GOP-1 (GOP-1): body
+update GOP-2 (GOP-2): body
+update GOP-3 (GOP-3): body
+update GOP-4 (GOP-4): body
+update GOP-5 (GOP-5): title,body
+kept GOP-1 (GOP-1): commitment edited here, left as they are
+kept GOP-3 (GOP-3): parent,target edited here, left as they are
+kept GOP-4 (GOP-4): labels,text edited here, left as they are
+exit=0
+== GOP-1 (effective parent= target=2026-12-20 commitment=promessa al cliente labels=web)
+commitment: promessa al cliente
+
+jira-sync: GOP-1 · Epic · Da completare · aperto · https://example.atlassian.net/browse/GOP-1
+target: 2026-12-20
+labels: web
+jira-sync: fine GOP-1
+
+== GOP-2 (effective parent= target= commitment= labels=web)
+Nota del capitano.
+
+jira-sync: GOP-2 · Epic · Da completare · aperto · https://example.atlassian.net/browse/GOP-2
+labels: web
+jira-sync: fine GOP-2
+
+== GOP-3 (effective parent=GOP-2 target=2027-02-01 commitment=data di scadenza su Jira labels=web)
+parent: GOP-2
+target: 2027-02-01
+
+jira-sync: GOP-3 · Story · Da completare · aperto · https://example.atlassian.net/browse/GOP-3
+commitment: data di scadenza su Jira
+labels: web
+jira-sync: fine GOP-3
+
+== GOP-4 (effective parent=GOP-3 target= commitment= labels=web, urgente)
+jira-sync: GOP-4 · Task · Da completare · aperto · https://example.atlassian.net/browse/GOP-4
+parent: GOP-3
+labels: web, urgente
+> Fare la mappa blu.
+jira-sync: fine GOP-4
+
+== GOP-5 (effective parent=GOP-3 target= commitment= labels=mobile)
+jira-sync: GOP-5 · Task · Da completare · aperto · https://example.atlassian.net/browse/GOP-5
+parent: GOP-3
+labels: mobile
+jira-sync: fine GOP-5
+
+- [ ] GOP-5 - Task cinque v2 (repo: GOPlanner) (kind: task) (since 2026-12-08)
+
+$ fm-jira-backlog.sh plan   # same export again
+export: /tmp/fmr4.nMKS/A/data/jira-backlog/exports/20261209-010000 (5 issues)
+counts: epics=0 stories=0 tasks=0 merged=0 updated=0 closed=0 reopened=0 skipped=0 ambiguous=0 done_local=0 attention=0
+kept GOP-1 (GOP-1): commitment edited here, left as they are
+kept GOP-3 (GOP-3): parent,target edited here, left as they are
+kept GOP-4 (GOP-4): labels,text edited here, left as they are
+exit=0
