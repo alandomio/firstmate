@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# fm-jira-backlog.sh - keep this home's backlog aligned with Jira, one way:
+# Jira -> backlog, so the dashboard plan, roadmap, and Board carry Jira keys,
+# epics, parents, and dates while Jira stays the everyday tracker.
+#
+# Off by default: a home opts in with a local, gitignored config/jira-backlog.json.
+# This header owns the commands, that file, the item body layout, and the write
+# guarantees; docs/configuration.md ("Dashboard plan") owns the plan key lines.
+#
+# Usage:
+#   fm-jira-backlog.sh export-spec   print the JQL, fields, and destination of a
+#                                    new export, and the steps to write it
+#   fm-jira-backlog.sh plan [--export DIR] [--backlog FILE] [--archive FILE]
+#                                    dry run: counts and every planned write,
+#                                    nothing written
+#   fm-jira-backlog.sh apply [--export DIR] [--backlog FILE] [--archive FILE]
+#                                    write the plan; with --backlog it writes that
+#                                    file (a copy) instead of this home's backlog
+#   fm-jira-backlog.sh check         watcher check (below)
+#
+# DIR defaults to the newest export under data/jira-backlog/exports/.
+#
+# Exports: scripts have no Jira access, so firstmate exports through its tracker
+# connector into data/jira-backlog/exports/<stamp>/: the search response pages
+# unchanged (page-<n>.json, issues as {issues: {nodes: [...]}} or {issues: [...]})
+# and, written last, manifest.json {"total": <the JQL's issue count>}. An export
+# whose distinct issues differ from that total, or holding an issue outside the
+# configured projects, is refused whole. The JQL takes every open issue, every
+# epic, and issues resolved since 3 days before the day of the last apply (at most
+# 30 days back, and 30 before the first apply), so a ticket closed on Jira reaches
+# the backlog as closed even after missed nights.
+#
+# What apply writes, keyed on the Jira key, through tasks-axi:
+#   - an open issue with no backlog item gets one whose id is the key, title the
+#     summary, kind epic, story, or task from the Jira type, repo from repo_of,
+#     placed in Queued; a closed parent of an open issue is added and closed;
+#   - an issue cited in the title of exactly one open item, which cites no other
+#     key, is linked: that item keeps its id, title, and kind and gains the
+#     block below instead of a duplicate being created; when several open items
+#     cite the key, or an open item cites several keys, the key is not imported:
+#     the citing items are left as they are and listed as ambiguous, to resolve
+#     by hand; an open issue cited only by Done items is not imported either and
+#     is listed as done locally, open on Jira;
+#   - an existing block whose Jira fields changed is rewritten; a key-id item
+#     also follows the summary, and the type while its kind is epic, story, or
+#     task (a ship or scout keeps its kind);
+#   - an issue closed on Jira closes its Queued, not held item; an In flight or
+#     held one is only reported; a Done key-id item whose block recorded the issue
+#     closed is reopened when Jira reopens it; any other Done item whose issue is
+#     open on Jira is only reported.
+# Nothing else in a body is touched: the Jira fields live in one block at the end
+# of the body, rewritten whole, so its key lines are the last and win:
+#   jira-sync: <KEY> · <type> · <status> · <aperto|chiuso> · <url>
+#   parent: <parent item id>          (when Jira has a parent and an item stands
+#                                      for it: its own, a linked one, or the single
+#                                      item citing it; otherwise left out and the
+#                                      child listed as ambiguous under the parent)
+#   target: <Jira due date>           (when set; with commitment: data di scadenza su Jira)
+#   labels: <labels>
+#   > <description, then acceptance criteria, quoted, each cut at 1500 characters>
+#   jira-sync: fine <KEY>
+# Notes, holds, decisions, and state firstmate keeps stay above the block. A
+# key line set locally (for example from the dashboard) is overridden by the
+# block's line for the same key, and fills in a key Jira leaves empty.
+#
+# Write guarantees: every tasks-axi write runs on a private copy, which is then
+# checked (no item lost or added beyond the plan, every planned body exact,
+# every other body unchanged, no archive pruning) and swapped in with one rename,
+# only if the live backlog did not change meanwhile (one retry, then refusal).
+# A failure writes nothing. A live apply keeps the previous backlog in
+# data/jira-backlog/backups/ (last 7).
+#
+# check is what a home registers as state/<name>.check.sh through
+# bin/fm-check-register.sh:
+#   FM_HOME=<home> exec <root>/bin/fm-jira-backlog.sh check
+# Once a day from the configured hour it prints one line asking firstmate for an
+# export; when a new complete export is present it applies it in the background
+# and the next check prints one summary line, or nothing when nothing changed. A
+# failed apply, a missing export 26 hours after the request, or an unreadable
+# config prints one line, repeated at most once a day.
+#
+# config/jira-backlog.json:
+#   projects   Jira project keys, e.g. ["GOP", "SW", "IN"] (required)
+#   site       https:// address of the Jira site (required)
+#   repo_of    {project key: backlog repo name}, optional
+#   hour       local hour, 0 to 23, from which the daily export is asked (default 2)
+#
+# Environment: FM_HOME and the FM_*_OVERRIDE variables resolve the home as in the
+# other bin/ scripts; FM_JIRA_BACKLOG_TASKS_AXI replaces the tasks-axi command.
+set -u
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+case "${1:-}" in
+  -h|--help)
+    awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0"
+    exit 0
+    ;;
+esac
+exec python3 -B "$SCRIPT_DIR/fm_jira_backlog.py" "$@"
