@@ -35,7 +35,8 @@ BLOCK_START = re.compile(r"^jira-sync: ([A-Z][A-Z0-9]*-[0-9]+) · ")
 BLOCK_END = "jira-sync: fine {}"
 KEY_ID = re.compile(r"^[A-Z][A-Z0-9]*-[0-9]+$")
 KEY_LINE = re.compile(r"^(parent|target|commitment|labels)[ \t]*:(.*)$", re.IGNORECASE)
-TRACKED = ("parent", "target", "labels", "text")
+TRACKED = ("parent", "target", "commitment", "labels", "text")
+KEYS = ("parent", "target", "commitment", "labels")
 
 
 class Fail(Exception):
@@ -195,14 +196,14 @@ def local_fields(item):
     block that carry it (the effective key line, or the block's Jira text)."""
     lines = item.body.split("\n") if item.body else []
     span = block_span(lines)
-    values = {"parent": "", "target": "", "labels": "", "text": ""}
-    carry = {"parent": [], "target": [], "labels": [], "text": []}
+    values = {f: "" for f in TRACKED}
+    carry = {f: [] for f in TRACKED}
     last = {}
     for i, line in enumerate(lines):
         m = KEY_LINE.match(line)
         if m:
             last[m.group(1).lower()] = i
-    for name in ("parent", "target", "labels"):
+    for name in KEYS:
         if name in last:
             i = last[name]
             values[name] = field_value(name, KEY_LINE.match(lines[i]).group(2))
@@ -218,7 +219,7 @@ def local_fields(item):
 def block_fields(block):
     """The tracked fields a block written before synced.json existed holds."""
     inner = block.split("\n")[1:-1] if block else []
-    values = {"parent": "", "target": "", "labels": "", "text": block_text(inner)}
+    values = dict({f: "" for f in KEYS}, text=block_text(inner))
     for line in inner:
         m = KEY_LINE.match(line)
         if m and m.group(1).lower() in values:
@@ -367,28 +368,22 @@ def jira_fields(issue, parent_id):
     text = [quote(cut(part, limit, issue["url"]))
             for part, limit in ((description, DESCRIPTION_MAX), (acceptance, ACCEPTANCE_MAX)) if part]
     return {"parent": parent_id or "", "target": issue["due"],
+            "commitment": "data di scadenza su Jira" if issue["due"] else "",
             "labels": field_value("labels", ",".join(issue["labels"])), "text": "\n".join(text)}
 
 
-def render_block(issue, parent_id, carry=None):
-    """The block; a field named in carry keeps the given lines instead of Jira's."""
+def render_block(issue, parent_id, carry=None, cleared=()):
+    """The block; a field named in carry keeps the given lines instead of Jira's,
+    and a field named in cleared that Jira leaves empty gets an empty key line."""
     carry = carry or {}
     jira = jira_fields(issue, parent_id)
     lines = [f"jira-sync: {issue['key']} · {issue['type']} · {issue['status']} · "
              f"{'aperto' if issue['open'] else 'chiuso'} · {issue['url']}"]
-    if "parent" in carry:
-        lines += carry["parent"]
-    elif jira["parent"]:
-        lines.append(f"parent: {jira['parent']}")
-    if "target" in carry:
-        lines += carry["target"]
-    elif jira["target"]:
-        lines.append(f"target: {jira['target']}")
-        lines.append("commitment: data di scadenza su Jira")
-    if "labels" in carry:
-        lines += carry["labels"]
-    elif jira["labels"]:
-        lines.append(f"labels: {jira['labels']}")
+    for name in KEYS:
+        if name in carry:
+            lines += carry[name]
+        elif jira[name] or name in cleared:
+            lines.append(f"{name}: {jira[name]}".rstrip())
     if "text" in carry:
         lines += carry["text"]
     elif jira["text"]:
@@ -398,14 +393,27 @@ def render_block(issue, parent_id, carry=None):
 
 
 def reconcile(item, issue, parent_id, base):
-    """The block for an item linked to issue, the fields kept as edited here, and
-    the record of what the sync wrote. A field is kept when the item no longer
-    holds what the sync last wrote (base) and differs from Jira too."""
+    """The item's notes and block, the fields kept as edited here, and the record
+    of what the sync wrote. A field is kept when the item no longer holds what the
+    sync last wrote (base) and differs from Jira too. A key line outside the block
+    holding what the sync last wrote or what Jira holds was moved out unchanged
+    (a dashboard save does that) and is dropped from the notes."""
     values, lines = local_fields(item)
     jira = jira_fields(issue, parent_id)
     carry = {f: lines[f] for f in TRACKED if values[f] != base.get(f, "") and values[f] != jira[f]}
     record = {f: base.get(f, "") if f in carry else jira[f] for f in TRACKED}
-    return render_block(issue, parent_id, carry), sorted(carry), record
+    notes, cleared = [], set()
+    for line in split_block(item)[0].split("\n"):
+        m = KEY_LINE.match(line)
+        if m and m.group(1).lower() in KEYS:
+            name = m.group(1).lower()
+            value = field_value(name, m.group(2))
+            if value and value in (base.get(name, ""), jira[name]):
+                continue
+            cleared.add(name)
+        notes.append(line)
+    notes = "\n".join(notes).strip()
+    return notes, render_block(issue, parent_id, carry, cleared), sorted(carry), record
 
 
 def recorded_closed(block):
@@ -490,9 +498,8 @@ def build_plan(items, archive_ids, issues, config, synced=None):
         issue = issues[key]
         if key in merged:
             item = merged[key]
-            notes, _, _ = split_block(item)
-            block, kept, record = reconcile(item, issue, parent_for(item.id, issue["parent"]),
-                                            synced.get(key) or {})
+            notes, block, kept, record = reconcile(
+                item, issue, parent_for(item.id, issue["parent"]), synced.get(key) or {})
             plan["merge"].append({"key": key, "id": item.id, "body": join_body(notes, block)})
             if kept:
                 plan["kept"].append((item.id, key, kept))
@@ -520,11 +527,12 @@ def build_plan(items, archive_ids, issues, config, synced=None):
             if item.state != "done":
                 plan["attention"].append(f"{item.id}: {key} assente dall'export")
             continue
-        notes, _, old_block = split_block(item)
+        old_notes, _, old_block = split_block(item)
         base = synced.get(key) or dict(block_fields(old_block), title=title_of(item))
-        block, kept, record = reconcile(item, issue, parent_for(item.id, issue["parent"]), base)
+        notes, block, kept, record = reconcile(item, issue, parent_for(item.id, issue["parent"]),
+                                               base)
         change = {"key": key, "id": item.id}
-        if old_block != block:
+        if old_block != block or old_notes != notes:
             change["body"] = join_body(notes, block)
         if item.id == key:
             title = title_of(item)

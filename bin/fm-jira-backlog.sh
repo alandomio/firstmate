@@ -48,15 +48,20 @@
 #     held one is only reported; a Done key-id item whose block recorded the issue
 #     closed is reopened when Jira reopens it; any other Done item whose issue is
 #     open on Jira is only reported.
-# Nothing else in a body is touched: the Jira fields live in one block at the end
-# of the body, rewritten whole, so its key lines are the last and win; a field
-# edited here (below) keeps its own line instead:
+# Nothing else in a body is touched, except that a parent, target, commitment,
+# or labels line outside the block holding what the sync last wrote or what Jira
+# holds (a dashboard save moves those lines out of the block unchanged) is
+# dropped. The Jira fields live in one block at the end of the body, rewritten
+# whole, so its key lines are the last and win; a field edited here (below) keeps
+# its own line instead, and a field Jira leaves empty while an older line of its
+# key stays above gets an empty key line so that older line does not win:
 #   jira-sync: <KEY> · <type> · <status> · <aperto|chiuso> · <url>
 #   parent: <parent item id>          (when Jira has a parent and an item stands
 #                                      for it: its own, a linked one, or the single
 #                                      item citing it; otherwise left out and the
 #                                      child listed as ambiguous under the parent)
-#   target: <Jira due date>           (when set; with commitment: data di scadenza su Jira)
+#   target: <Jira due date>           (when set)
+#   commitment: data di scadenza su Jira   (when a target is set)
 #   labels: <labels>
 #   > <description, then acceptance criteria, quoted, each cut at 1500 characters>
 #   jira-sync: fine <KEY>
@@ -64,14 +69,13 @@
 #
 # Edits made here win over Jira (the dashboard is where items are edited; Jira
 # stays readable as an archive). data/jira-backlog/synced.json records, by key,
-# what the sync last wrote: parent, target, labels, the quoted Jira text, and a
-# key-id item's title. A field whose current value (the last line of its key in
-# the body; the block's lines that are not key lines; the title) differs from
-# that record and from Jira was edited here: apply leaves it as it is, keeps its
-# line in the block if it stood there, leaves the record's value for it, and
-# reports it as kept. Every other field follows Jira. A kept field equal to Jira
-# again follows Jira from then on. The commitment line goes with the target.
-# Priority, repo, and holds are never written. Only a live apply writes the
+# what the sync last wrote: parent, target, commitment, labels, the quoted Jira
+# text, and a key-id item's title. A field whose current value (the last line of
+# its key in the body; the block's lines that are not key lines; the title)
+# differs from that record and from Jira was edited here: apply leaves it as it
+# is, keeps its line in the block if it stood there, leaves the record's value for
+# it, and reports it as kept. Every other field follows Jira. A kept field equal
+# to Jira again follows Jira from then on. Priority, repo, and holds are never written. Only a live apply writes the
 # record; a missing one takes each item's block and title as what was last
 # written, so the quoted text edited before it existed goes back to Jira's; an
 # unreadable one is refused.

@@ -229,7 +229,7 @@ test_dashboard_edits_survive_and_unedited_fields_follow_jira() {
     "$(issue GOP-9 Epic 'done' 'Epic chiusa')"
   out=$(run "$home" apply) || fail "apply failed: $out"
   assert_contains "$out" 'kept GOP-6 (GOP-6): labels edited here' 'kept labels not reported'
-  assert_contains "$out" 'kept GOP-1 (GOP-1): target edited here' 'a field moved out unchanged counted as edited'
+  assert_contains "$out" 'kept GOP-1 (GOP-1): commitment,target edited here' 'edited target and commitment not reported'
   assert_equals 'web, urgente' "$(effective "$home" GOP-6 labels)" 'dashboard labels reverted'
   assert_equals 'GOP-14' "$(effective "$home" GOP-6 parent)" 'unedited parent did not follow Jira'
   assert_grep '- [ ] GOP-6 - Sesto (repo: GOPlanner) (kind: task) (priority: 1)' "$home/data/backlog.md" 'dashboard priority lost'
@@ -260,6 +260,45 @@ test_dashboard_edits_survive_and_unedited_fields_follow_jira() {
   out=$(run "$home" apply 2>&1) && fail 'an unreadable record was accepted'
   assert_contains "$out" 'synced.json is unreadable' 'unreadable record not named'
   pass 'dashboard edits survive the sync, unedited fields follow Jira, new tickets arrive'
+}
+
+test_commitment_alone_survives_and_moved_lines_follow_jira() {
+  local home out file
+  home=$(make_home moved)
+  first_export "$home"
+  run "$home" apply >/dev/null || fail 'first apply failed'
+
+  # The dashboard saves GOP-1 with only the commitment changed and GOP-6 with
+  # nothing changed: both move their key lines out of the block as they were.
+  dashboard_edit "$home" GOP-1 'target: 2026-12-20' 'commitment: promessa al cliente' 'labels: web'
+  dashboard_edit "$home" GOP-6 'parent: GOP-1' 'labels: web'
+  first_export "$home"
+  mv "$home/data/jira-backlog/exports/20261208-010000" "$home/data/jira-backlog/exports/20261209-010000"
+  out=$(run "$home" apply) || fail "apply failed: $out"
+  assert_contains "$out" 'kept GOP-1 (GOP-1): commitment edited here' 'edited commitment not reported'
+  assert_not_contains "$out" 'kept GOP-6' 'lines moved out unchanged counted as edited'
+  assert_equals 'promessa al cliente' "$(effective "$home" GOP-1 commitment)" 'dashboard commitment reverted'
+  assert_equals '2026-12-20' "$(effective "$home" GOP-1 target)" 'unedited target lost'
+  assert_equals '1' "$(body_of "$home" GOP-6 | grep -c '^parent:')" 'moved-out parent line left as a duplicate'
+  assert_equals '1' "$(body_of "$home" GOP-1 | grep -c '^target:')" 'moved-out target line left as a duplicate'
+
+  # Jira then clears the parent and the due date: the moved lines follow it.
+  export_dir "$home" 20261210-010000 \
+    "$(issue GOP-1 Epic indeterminate 'Epic mappe')" \
+    "$(issue GOP-6 Task new 'Sesto')"
+  out=$(run "$home" apply) || fail "apply failed: $out"
+  assert_equals '' "$(effective "$home" GOP-6 parent)" 'parent cleared on Jira still set'
+  assert_equals '' "$(effective "$home" GOP-1 target)" 'target cleared on Jira still set'
+  assert_equals 'promessa al cliente' "$(effective "$home" GOP-1 commitment)" 'edited commitment lost'
+  file=$(cat "$home/data/backlog.md")
+  export_dir "$home" 20261211-010000 \
+    "$(issue GOP-1 Epic indeterminate 'Epic mappe')" \
+    "$(issue GOP-6 Task new 'Sesto')"
+  out=$(run "$home" apply) || fail "rerun failed: $out"
+  assert_not_contains "$out" 'kept GOP-6' 'a parent Jira cleared pinned as edited here'
+  assert_contains "$out" 'kept GOP-1 (GOP-1): commitment edited here' 'only the commitment is edited here'
+  assert_equals "$file" "$(cat "$home/data/backlog.md")" 'rerun rewrote the backlog'
+  pass 'a commitment edited alone survives and lines a save moved out unchanged follow Jira'
 }
 
 test_config_and_export_window() {
@@ -360,6 +399,7 @@ if command -v tasks-axi >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
   test_changes_close_and_report_without_touching_local_state
   test_bad_exports_and_failed_writes_write_nothing
   test_dashboard_edits_survive_and_unedited_fields_follow_jira
+  test_commitment_alone_survives_and_moved_lines_follow_jira
   test_config_and_export_window
   test_check_asks_daily_applies_in_background_and_reports
 else
