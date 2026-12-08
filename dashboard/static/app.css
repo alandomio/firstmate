@@ -24,6 +24,8 @@ h3{font-size:18px;line-height:1.35}
 .box>h3:first-child{margin-bottom:10px}
 
 .tag{display:inline-block;border:1px solid var(--line2);border-radius:999px;padding:0 6px;white-space:nowrap;font-size:.85em;line-height:1.6}
+.urg{background:var(--red);border-color:var(--red);color:var(--bg);font-weight:700}
+.cod{font-weight:800;background:var(--sel);border-radius:8px;padding:2px 10px}
 .ok{color:var(--green);border-color:var(--green)}
 .ko{color:var(--red);border-color:var(--red)}
 .wip{color:var(--blue);border-color:var(--blue)}
@@ -34,7 +36,6 @@ h3{font-size:18px;line-height:1.35}
 .risk{border-left:3px solid var(--red);padding:4px 8px;background:var(--redbg);margin:8px 0}
 .note{border-left:3px solid var(--line2);padding:4px 8px;color:var(--mut);margin-bottom:12px}
 .text{white-space:pre-wrap}
-.stamp{margin-top:24px;font-size:13px}
 
 .filtri{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;align-items:center}
 .filtri a[aria-current]{background:var(--sel);font-weight:700}
@@ -73,27 +74,25 @@ progress::-moz-progress-bar{background:var(--green)}
 .kv{display:grid;grid-template-columns:130px minmax(0,1fr);gap:6px 12px}
 .kv dt{color:var(--mut)}
 
-.dec{margin-bottom:12px}
-.dec>summary{cursor:pointer;list-style:none}
-.dec>summary::-webkit-details-marker{display:none}
-.dec>summary b{display:block}
-.dec[open]>summary{margin-bottom:12px}
-.dec h4{font-size:14px;margin:14px 0 4px;color:var(--mut)}
+.dec{margin-bottom:18px}
+.dec.u{border:2px solid var(--red)}
+.dec h3{margin:10px 0 6px}
+.dec .prosa{margin-bottom:8px}
+.codici{margin-bottom:10px}
 .prosa p{margin:0 0 8px}
 .prosa p:last-child{margin-bottom:0}
-.opz{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin:8px 0 12px}
+.opz{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:16px 0}
 .op{border:1px solid var(--line2);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:6px;min-width:0}
 .op.rec{border:2px solid var(--acc);background:var(--sel)}
-.op .lab{font-size:16px;line-height:1.35}
 .op .optxt{flex:1;display:flex;flex-direction:column;gap:4px}
-.op .optxt .tag{align-self:flex-start}
 .op .det{color:var(--fg)}
 .op .cons{color:var(--mut)}
-.op button{align-self:flex-start;min-height:40px}
-.consiglio{border-left:3px solid var(--acc);padding:6px 10px;background:var(--sel);margin:8px 0;border-radius:0 8px 8px 0}
+.op button{min-height:40px}
+.consiglio{margin:8px 0 4px}
+.link{gap:4px 14px}
+.remoti{margin-top:24px;font-size:13px}
 .altra{margin:12px 0 4px}
 .altra>summary{cursor:pointer}
-.chiudi{margin-top:12px}
 textarea{display:block;width:100%;font:inherit;color:inherit;background:var(--card);border:1px solid var(--line2);border-radius:10px;padding:8px 10px;margin:12px 0 8px;resize:vertical}
 button.pri{background:var(--acc);border-color:var(--acc);color:var(--card)}
 button:disabled{opacity:.5;cursor:default}
@@ -113,7 +112,7 @@ a.add{font-size:13px;white-space:nowrap}
 
 @media (max-width:760px){
  .opz{grid-template-columns:minmax(0,1fr)}
- .op button{align-self:stretch}
+ .op button{min-height:44px}
  .modulo{padding:14px}
  header.top{padding:10px 14px}
  .desk{display:none}

@@ -55,7 +55,8 @@ func TestQueueRendersCardsFromFields(t *testing.T) {
 	}
 	for _, id := range []string{"h:principale:held", "s:principale:crew:k1"} {
 		c := byID[id]
-		if c.Decision == nil || c.Code != "Q7" || c.Title != "Should the nightly job run?" || len(c.Options) != 2 ||
+		// The card's own code is not in the register, so the card shows none.
+		if c.Decision == nil || c.Code != "" || c.Title != "Should the nightly job run?" || len(c.Options) != 2 ||
 			c.Options[1].Title != "Collect only" || c.Options[1].Consequence != "costs review time" || !c.Options[1].Recommended ||
 			c.Options[0].Recommended || c.Recommendation != "Consiglio B: answers are still unproven" ||
 			len(c.URLs) != 1 || c.ShownContext != "Merged but off." {

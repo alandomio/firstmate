@@ -36,7 +36,7 @@ type Ask struct {
 	ID, Home, Task, Key string // Key is empty for a backlog hold
 	Verb                string // needs-decision, blocked or hold
 	Kind                string // backlog kind of a hold
-	Code, Title         string
+	Code, Title         string // Code is the captain-facing code (Q12), empty when none was assigned
 	Project             string
 	Question, Context   string
 	Options             []Option
@@ -49,9 +49,32 @@ type Ask struct {
 	Decision *DecisionCard
 	cardRaw  string
 	URLs     []string
-	Opened   time.Time
-	Until    string // deferral date still in the future
-	Gone     bool
+	// Advice is the recommendation as the card shows it: "Consiglio A: ...".
+	Advice Advice
+	// Ticket is a tracker key the question names, shown as the link to the task.
+	Ticket string
+	Opened time.Time
+	Until  string // deferral date still in the future
+	Gone   bool
+}
+
+// Advice is a recommendation split into the option it names and its reason.
+type Advice struct{ Label, Text string }
+
+// Urgent reports whether waiting costs something today.
+func (c Ask) Urgent() bool { return c.Decision != nil && c.Decision.Urgent }
+
+// Captain reports whether the card is a decision for the captain, rather than
+// a worker's block or request relayed from its status log: a hold, a decision
+// card, or a question firstmate gave a code in the register.
+func (c Ask) Captain() bool { return c.Hold() || c.Decision != nil || c.Code != "" }
+
+// Name is how a notice refers to the card: its code, else its title.
+func (c Ask) Name() string {
+	if c.Code != "" {
+		return c.Code
+	}
+	return excerpt(c.Title, 60)
 }
 
 // Hold reports whether the card is a backlog item held for the captain.
@@ -78,8 +101,21 @@ func (q Queue) all() []Ask { return slices.Concat(q.Recent, q.Old, q.Deferred) }
 
 var (
 	holdStamp = regexp.MustCompile(`(?m)^Captain hold set: (\S+)\n?`)
-	relayKey  = regexp.MustCompile(`^captain-hold-(.+)-\d+$`)
-	anyURL    = regexp.MustCompile(`https?://[^\s<>"'()\[\]]+`)
+	// Bookkeeping lines a hold body carries for firstmate, not for the captain.
+	internalLine = regexp.MustCompile(`(?mi)^[ \t]*(?:captain hold origin|origin|lavoratore|worker|task|captain hold set)[ \t]*:.*$`)
+	// A line whose whole value is a local path the browser cannot open.
+	pathLine = regexp.MustCompile(`(?m)^[ \t]*(?:[\p{L} ]{1,24}:[ \t]*)?(?:/(?:home|tmp|Users|root|var)/\S+[ \t]*)+$`)
+	// A local path inside a sentence; the card keeps only its file name.
+	localPath = regexp.MustCompile(`(?:^|[\s(])(/(?:home|tmp|Users|root|var)/\S*?([^/\s]+?))[.,;:)]?(?:\s|$)`)
+	// A captain-facing question code; task ids and decision keys are never shown.
+	questionCode = regexp.MustCompile(`^Q[0-9]+$`)
+	// A tracker key such as GOP-970 or SW-104.
+	ticketKey = regexp.MustCompile(`\b([A-Z]{2}[A-Z0-9]{0,8})-[0-9]{1,6}\b`)
+	blankRun  = regexp.MustCompile(`\n{3,}`)
+	// The heading a free-text recommendation opens with.
+	adviceLead = regexp.MustCompile(`(?i)^\s*(?:raccomandazione|raccomando|recommendation|recommend(?:ed)?|raccomandat[ao]|consiglio(?: invariato)?)\s*:?\s*`)
+	relayKey   = regexp.MustCompile(`^captain-hold-(.+)-\d+$`)
+	anyURL     = regexp.MustCompile(`https?://[^\s<>"'()\[\]]+`)
 )
 
 // buildQueue returns the open cards, newest first. A secondmate relays its own
@@ -108,11 +144,8 @@ func buildQueue(snap *Snapshot, decisions []Decision, now time.Time) Queue {
 		}
 		c := Ask{
 			ID: "s:" + d.Home + ":" + d.Task + ":" + d.Key, Home: d.Home, Task: d.Task, Key: d.Key,
-			Verb: d.Verb, Code: d.Task, Question: d.Note, Opened: d.Opened, Gone: d.Gone,
+			Verb: d.Verb, Question: d.Note, Opened: d.Opened, Gone: d.Gone,
 			Project: d.Project,
-		}
-		if d.Key != "default" {
-			c.Code = d.Key
 		}
 		if p := repo[d.Home+"/"+d.Task]; p != "" {
 			c.Project = p
@@ -121,6 +154,15 @@ func buildQueue(snap *Snapshot, decisions []Decision, now time.Time) Queue {
 			c.Decision, c.cardRaw = card, string(raw)
 		}
 		cards = append(cards, c)
+	}
+	// The register is the only source of a card's code: the one the captain
+	// also sees in chat.
+	codes := map[string]string{}
+	for _, qc := range snap.Codes {
+		codes[qc.Task+"\x00"+qc.Key] = qc.Code
+	}
+	for i := range cards {
+		cards[i].Code = codes[cards[i].Task+"\x00"+cards[i].Key]
 	}
 	sort.SliceStable(cards, func(i, j int) bool {
 		if !cards[i].Opened.Equal(cards[j].Opened) {
@@ -146,9 +188,12 @@ func buildQueue(snap *Snapshot, decisions []Decision, now time.Time) Queue {
 				c.URLs = append(c.URLs, u)
 			}
 		}
+		c.ShownQuestion, c.ShownContext = tidy(c.ShownQuestion), tidy(c.ShownContext)
 		if c.Title == "" {
-			c.Title = excerpt(c.Question, 160)
+			c.Title = excerpt(tidy(c.Question), 160)
 		}
+		c.Advice = advise(c)
+		c.Ticket = ticket(c.Title + "\n" + c.Question)
 		switch {
 		case c.Until != "":
 			q.Deferred = append(q.Deferred, c)
@@ -161,10 +206,28 @@ func buildQueue(snap *Snapshot, decisions []Decision, now time.Time) Queue {
 	return q
 }
 
+// standards are names shaped like a tracker key that are not one: UTF-8,
+// SHA-256, ISO-8601.
+var standards = map[string]bool{
+	"AES": true, "CVE": true, "ECMA": true, "GMT": true, "HTTP": true, "IEC": true, "IEEE": true,
+	"ISO": true, "MD": true, "RFC": true, "RSA": true, "SHA": true, "SSL": true, "TLS": true,
+	"UTC": true, "UTF": true,
+}
+
+// ticket returns the first tracker key in s that is not a standard's name.
+func ticket(s string) string {
+	for _, m := range ticketKey.FindAllStringSubmatch(s, -1) {
+		if !standards[m[1]] {
+			return m[0]
+		}
+	}
+	return ""
+}
+
 func holdCard(it Item, today string) Ask {
 	c := Ask{
 		ID: "h:" + it.Home + ":" + it.ID, Home: it.Home, Task: it.ID, Verb: "hold", Kind: it.Kind,
-		Code: it.ID, Title: it.Title, Project: it.Repo,
+		Title: it.Title, Project: it.Repo,
 		Question: it.HoldReason, Context: strings.TrimSpace(holdStamp.ReplaceAllString(it.Body, "")),
 	}
 	for _, l := range it.Links {
@@ -335,4 +398,44 @@ func openedAt(log, key string) time.Time {
 		}
 	}
 	return at
+}
+
+// tidy drops what a card's text carries for firstmate rather than for the
+// captain: bookkeeping lines and local paths.
+func tidy(s string) string {
+	s = internalLine.ReplaceAllString(s, "")
+	s = pathLine.ReplaceAllString(s, "")
+	s = localPath.ReplaceAllStringFunc(s, func(m string) string {
+		sub := localPath.FindStringSubmatch(m)
+		return strings.Replace(m, sub[1], sub[2], 1)
+	})
+	s = blankRun.ReplaceAllString(s, "\n\n")
+	return strings.TrimSpace(s)
+}
+
+// advise splits the recommendation into the option it names and its reason, so
+// every card reads "Consiglio A: ..." whatever the worker wrote.
+func advise(c Ask) Advice {
+	if c.Decision != nil {
+		return Advice{c.Decision.Recommended, c.Decision.Reason}
+	}
+	text := strings.TrimSpace(c.Recommendation)
+	if text == "" {
+		return Advice{}
+	}
+	text = adviceLead.ReplaceAllString(text, "")
+	var a Advice
+	for _, o := range c.Options {
+		if !o.Recommended {
+			continue
+		}
+		a.Label = o.Label
+		lead := regexp.MustCompile(`(?i)^(?:(?:la|l'|option|opzione)\s*)*\(?` + regexp.QuoteMeta(o.Label) + `\)?(?:[.,:;]\s*|\s+|$)`)
+		text = lead.ReplaceAllString(text, "")
+	}
+	a.Text = strings.TrimSpace(strings.TrimRight(strings.TrimSpace(text), "."))
+	if a.Text != "" {
+		a.Text = tidy(text)
+	}
+	return a
 }

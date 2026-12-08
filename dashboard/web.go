@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -214,7 +215,9 @@ func (s *Server) queue(snap *Snapshot) Queue {
 type queueView struct {
 	Groups  []queueGroup
 	Total   int
-	Pending bool // the status logs have not been read yet
+	Urgent  int
+	Codes   []Ask // the cards with a code, in page order, for the row of codes
+	Pending bool  // the status logs have not been read yet
 	Done    []Sending
 	Sending map[string]Sending
 	Token   string
@@ -226,9 +229,32 @@ type queueGroup struct {
 	Cards     []Ask
 }
 
+// groups splits the queue as the approved mockup does: urgent calls first,
+// then the captain's decisions, then what workers relayed from their status
+// logs, folded, and last the calls deferred to a date.
+func groups(q Queue) []queueGroup {
+	var urgent, decisions, workers []Ask
+	for _, c := range slices.Concat(q.Recent, q.Old) {
+		switch {
+		case c.Urgent():
+			urgent = append(urgent, c)
+		case c.Captain():
+			decisions = append(decisions, c)
+		default:
+			workers = append(workers, c)
+		}
+	}
+	return []queueGroup{
+		{"urgenti", "Urgenti", false, urgent},
+		{"decisioni", "Decisioni", false, decisions},
+		{"lavori", "Blocchi e richieste dei lavori", true, workers},
+		{"rimandate", "Rimandate a una data", true, q.Deferred},
+	}
+}
+
 func (s *Server) serveTe(w http.ResponseWriter, r *http.Request) {
 	snap := s.snapshot()
-	p := s.newPage(snap, r, "serve-te", "Serve te")
+	p := basePage(snap, r, "serve-te", "Serve te")
 	decisions, warnings, ready := s.foldedDecisions(snap.Homes)
 	p.Warnings = slices.Concat(p.Warnings, warnings)
 	q := buildQueue(snap, decisions, s.now())
@@ -240,18 +266,23 @@ func (s *Server) serveTe(w http.ResponseWriter, r *http.Request) {
 	}
 	p.Projects = slices.Sorted(maps.Keys(seen))
 	q, done, sending := s.outcomes(q, snap.Taken)
+	p.count(q)
 	if p.Project != "" {
 		other := func(c Ask) bool { return c.Project != p.Project }
 		q.Recent, q.Old, q.Deferred = slices.DeleteFunc(q.Recent, other), slices.DeleteFunc(q.Old, other), slices.DeleteFunc(q.Deferred, other)
 	}
-	p.Data = queueView{
-		Total: q.Total(), Pending: !ready, Done: done, Sending: sending, Token: s.token,
-		Groups: []queueGroup{
-			{"recenti", "Ultimi 7 giorni", false, q.Recent},
-			{"vecchie", "Più vecchie di 7 giorni", true, q.Old},
-			{"rimandate", "Rimandate a una data", true, q.Deferred},
-		},
+	v := queueView{Total: q.Total(), Pending: !ready, Done: done, Sending: sending, Token: s.token, Groups: groups(q)}
+	for _, g := range v.Groups[:2] {
+		for _, c := range g.Cards {
+			if c.Urgent() {
+				v.Urgent++
+			}
+			if c.Code != "" {
+				v.Codes = append(v.Codes, c)
+			}
+		}
 	}
+	p.Data = v
 	s.render(w, "serve-te", p)
 }
 
@@ -261,12 +292,27 @@ type page struct {
 	Taken            time.Time
 	Warnings         []string
 	Remote           []Home
+	Waiting          int // open cards of Serve te, for its tab
+	Urgent           bool
 	Projects         []string
 	Project          string
 	Data             any
 }
 
 func (s *Server) newPage(snap *Snapshot, r *http.Request, nav, title string) page {
+	p := basePage(snap, r, nav, title)
+	q, _, _ := s.outcomes(s.queue(snap), snap.Taken)
+	p.count(q)
+	return p
+}
+
+// count fills the Serve te tab from the open queue.
+func (p *page) count(q Queue) {
+	p.Waiting = q.Total()
+	p.Urgent = slices.ContainsFunc(q.all(), Ask.Urgent)
+}
+
+func basePage(snap *Snapshot, r *http.Request, nav, title string) page {
 	p := page{Title: title, Nav: nav, Self: r.URL.RequestURI(), Taken: snap.Taken, Warnings: snap.Warnings, Project: r.URL.Query().Get("progetto")}
 	for _, h := range snap.Homes {
 		if h.Remote != "" {
@@ -530,6 +576,26 @@ func ciURL(u string) string {
 
 var changeNumber = regexp.MustCompile(`/(merge_requests|pull|pulls)/(\d+)`)
 
+// linkLabel names a link as the mockup does: "MR !412", "PR #87", a ticket
+// key, or the page's host and last path part.
+func linkLabel(u string) string {
+	if changeNumber.MatchString(u) {
+		return mrLabel(u)
+	}
+	if k := ticket(u); k != "" {
+		return k
+	}
+	p, err := url.Parse(u)
+	if err != nil {
+		return u
+	}
+	last := path.Base(strings.TrimRight(p.Path, "/"))
+	if last == "." || last == "/" {
+		return p.Host
+	}
+	return p.Host + " · " + excerpt(last, 40)
+}
+
 func mrLabel(u string) string {
 	m := changeNumber.FindStringSubmatch(u)
 	switch {
@@ -553,11 +619,21 @@ func (s *Server) funcs() template.FuncMap {
 		"href": func(home, id string) string {
 			return "/task/" + url.PathEscape(home) + "/" + url.PathEscape(id)
 		},
-		"webURL":  webURL,
-		"prose":   prose,
-		"card":    func(c Ask, v queueView) cardArgs { return cardArgs{c, v.Token, v.Sending[c.ID].Running} },
-		"ciURL":   ciURL,
-		"mrLabel": mrLabel,
+		"webURL":    webURL,
+		"prose":     prose,
+		"card":      func(c Ask, v queueView) cardArgs { return cardArgs{c, v.Token, v.Sending[c.ID].Running} },
+		"ciURL":     ciURL,
+		"mrLabel":   mrLabel,
+		"linkLabel": linkLabel,
+		"category": func(c Ask) string {
+			switch {
+			case c.Verb == "blocked":
+				return "Blocco"
+			case c.Captain():
+				return "Decisione"
+			}
+			return "Richiesta"
+		},
 		"filter": func(path, project string) string {
 			if project == "" {
 				return path
@@ -571,9 +647,10 @@ func (s *Server) funcs() template.FuncMap {
 			}
 			return "/board?" + q.Encode()
 		},
-		"clock": func(t time.Time) string { return t.Format("02/01 15:04:05") },
-		"day":   func(t time.Time) string { return t.Format("02/01") },
-		"date":  func(t time.Time) string { return t.Format("02/01/2006") },
+		"clock":  func(t time.Time) string { return t.Format("02/01 15:04:05") },
+		"minute": func(t time.Time) string { return t.Format("02/01 15:04") },
+		"day":    func(t time.Time) string { return t.Format("02/01") },
+		"date":   func(t time.Time) string { return t.Format("02/01/2006") },
 		"since": func(t time.Time) string {
 			if t.IsZero() {
 				return ""

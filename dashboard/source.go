@@ -62,6 +62,13 @@ func (s *Source) Load(ctx context.Context) *Snapshot {
 		}
 	}
 	wg.Wait()
+	if len(homes) > 0 {
+		codes, err := readCodes(filepath.Join(homes[0].Path, "data", "question-codes.tsv"))
+		if err != nil {
+			snap.Warnings = append(snap.Warnings, "codici delle domande non letti: "+err.Error())
+		}
+		snap.Codes = codes
+	}
 	for _, d := range loaded {
 		snap.Items = append(snap.Items, d.items...)
 		snap.Runs = append(snap.Runs, d.runs...)
@@ -484,4 +491,25 @@ func lastStatus(path string) string {
 		line = string(r[:240]) + "…"
 	}
 	return line
+}
+
+// readCodes returns the open rows of the question-code register. A missing
+// register means no code has been assigned yet.
+func readCodes(path string) ([]QuestionCode, error) {
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out []QuestionCode
+	for i, line := range strings.Split(string(raw), "\n") {
+		f := strings.Split(line, "\t")
+		if i == 0 || len(f) < 7 || f[6] != "" || !questionCode.MatchString(f[0]) {
+			continue
+		}
+		out = append(out, QuestionCode{Code: f[0], Task: f[1], Key: f[2]})
+	}
+	return out, nil
 }
