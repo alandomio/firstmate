@@ -22,7 +22,8 @@
 # page in a dialog over the board. A task page renders the item's text as
 # Markdown (headings, lists, quotes, code, pipe tables, emphasis, links), with
 # every piece escaped and only http(s) addresses as links; the Jira block of
-# bin/fm-jira-backlog.sh is shown apart, unquoted, under a link to the ticket.
+# bin/fm-jira-backlog.sh is shown apart, unquoted, under a link to the ticket,
+# and no form offers it as text to edit: every save writes it back unchanged.
 # Labels (the labels key line) show on the task page and on Board cards.
 # Board's "In corso" holds only in-flight items with a run
 # bin/fm-crew-state.sh reads as working or paused, or cannot read (marked

@@ -305,7 +305,8 @@ type archiveRead struct {
 // lines, which may sit past the cut, come whole from one more list that
 // carries only the key lines of every body. A captain card is read in full,
 // because it shows its whole title and text; so is any cut body whose key
-// lines that list could not give.
+// lines that list could not give, and every cut archived body, since the
+// archive read is kept until the file changes.
 func (s *Source) read(ctx context.Context, home string, archived bool, fields string, r reader) ([]Item, error) {
 	out, err := r.call(ctx, "list", "--fields", fields)
 	if err != nil {
@@ -316,7 +317,7 @@ func (s *Source) read(ctx context.Context, home string, archived bool, fields st
 		return nil, err
 	}
 	var keys map[string]string
-	if slices.ContainsFunc(rows, func(row map[string]string) bool { return truncationHint.MatchString(row["body"]) }) {
+	if !archived && slices.ContainsFunc(rows, func(row map[string]string) bool { return truncationHint.MatchString(row["body"]) }) {
 		if keys, err = keyBodies(ctx, r); err != nil {
 			log.Printf("%s: key lines not listed, reading cut items one by one: %v", home, err)
 		}
@@ -329,7 +330,7 @@ func (s *Source) read(ctx context.Context, home string, archived bool, fields st
 		cutTitle := captain && truncationHint.MatchString(row["title"])
 		cutBody := truncationHint.MatchString(row["body"])
 		keyText, listed := keys[row["id"]]
-		if cutTitle || cutBody && (captain || !listed) {
+		if cutTitle || cutBody && (captain || archived || !listed) {
 			full, err := s.full(ctx, r, row)
 			if err != nil {
 				errs[i] = err

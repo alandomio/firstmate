@@ -79,7 +79,7 @@ func TestLoadFixtureHomes(t *testing.T) {
 	for _, it := range snap.Items {
 		items[it.Home+"/"+it.ID] = it
 	}
-	if len(items) != 10 {
+	if len(items) != 11 {
 		t.Errorf("items = %d: %v", len(items), items)
 	}
 	// A cut body keeps its excerpt, and its key lines past the cut are read whole.
@@ -99,6 +99,10 @@ func TestLoadFixtureHomes(t *testing.T) {
 	}
 	if old := items[MainHome+"/SW-9"]; !old.Archived || old.State != "done" || old.Closed != "2026-11-01" || old.Body != "parent: SW-2" {
 		t.Errorf("archived item = %+v", old)
+	}
+	// An archived body is read whole, since its page cannot read it again.
+	if old := items[MainHome+"/SW-10"]; !old.Archived || old.Cut || !strings.HasSuffix(old.Body, "> fine della descrizione\njira-sync: fine GOP-1") {
+		t.Errorf("a cut archived body must be read in full: %+v", old)
 	}
 	if got := items[MainHome+"/SW-8"].Title; got != "Chiuso oggi" {
 		t.Errorf("a completion link must not stay in the title: %q", got)

@@ -142,6 +142,8 @@ type planText struct {
 	Parent, Target, Commitment string
 	Labels                     string // comma-separated, as splitLabels reads them
 	targetLine                 string // the target as written, kept while its date is unchanged
+	jira                       string // the Jira block, kept out of the notes and written back as is
+	fromJira                   string // the keys whose effective line sits in the Jira block
 }
 
 var editedKeys = []string{"parent", "target", "commitment", "labels"}
@@ -149,9 +151,13 @@ var editedKeys = []string{"parent", "target", "commitment", "labels"}
 // splitBody takes out the effective (last) line of each edited key; every other
 // line, earlier quoted key lines and tickets included, stays in the notes. An
 // empty key line, which clears an earlier one, and a target with no date stay
-// in the notes as written.
+// in the notes as written. The Jira block stays out of the notes whole: a key
+// whose effective line sits in it keeps that line there, and an empty key line
+// after it, which clears the block's, is taken out to be written back.
 func splitBody(body string) planText {
 	lines := strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n")
+	start, end, block := jiraSpan(lines)
+	inBlock := func(i int) bool { return block && start <= i && i <= end }
 	last := map[string]int{}
 	for i, line := range lines {
 		if m := keyLine.FindStringSubmatch(line); m != nil {
@@ -159,6 +165,9 @@ func splitBody(body string) planText {
 		}
 	}
 	var t planText
+	if block {
+		t.jira = strings.Join(lines[start:end+1], "\n")
+	}
 	drop := map[int]bool{}
 	for _, key := range editedKeys {
 		i, ok := last[key]
@@ -166,6 +175,13 @@ func splitBody(body string) planText {
 			continue
 		}
 		value := strings.TrimSpace(keyLine.FindStringSubmatch(lines[i])[2])
+		if value == "" && block && i > end && slices.ContainsFunc(lines[start:end+1], func(l string) bool {
+			m := keyLine.FindStringSubmatch(l)
+			return m != nil && strings.EqualFold(m[1], key)
+		}) {
+			drop[i] = true
+			continue
+		}
 		switch key {
 		case "parent":
 			if t.Parent = strings.Trim(value, "`"); t.Parent == "" {
@@ -187,11 +203,15 @@ func splitBody(body string) planText {
 				continue
 			}
 		}
-		drop[i] = true
+		if inBlock(i) {
+			t.fromJira += key + " "
+		} else {
+			drop[i] = true
+		}
 	}
 	var rest []string
 	for i, line := range lines {
-		if !drop[i] {
+		if !drop[i] && !inBlock(i) {
 			rest = append(rest, line)
 		}
 	}
@@ -199,11 +219,13 @@ func splitBody(body string) planText {
 	return t
 }
 
-// joinBody writes the key lines after the notes. A key cleared from was whose
-// name is still quoted in the notes gets an empty line, so the quote does not win.
+// joinBody writes the notes, the Jira block as it was, and the key lines after
+// them. A key cleared from was whose name is still quoted in the notes, or that
+// the Jira block sets, gets an empty line, so the quote or the block does not
+// win; a key the Jira block sets and the form left unchanged gets no line.
 func joinBody(t, was planText) string {
-	has := func(key string) bool {
-		for _, line := range strings.Split(t.Notes, "\n") {
+	has := func(text, key string) bool {
+		for _, line := range strings.Split(text, "\n") {
 			if m := keyLine.FindStringSubmatch(line); m != nil && strings.EqualFold(m[1], key) {
 				return true
 			}
@@ -214,15 +236,22 @@ func joinBody(t, was planText) string {
 	if t.Notes != "" {
 		lines = append(lines, t.Notes)
 	}
+	if t.jira != "" {
+		if len(lines) > 0 {
+			lines = append(lines, "")
+		}
+		lines = append(lines, t.jira)
+	}
 	target := t.Target
 	if target != "" && isoPrefix.FindString(t.targetLine) == target {
 		target = t.targetLine
 	}
-	for _, kv := range [][3]string{{"parent", t.Parent, was.Parent}, {"target", target, was.Target}, {"commitment", t.Commitment, was.Commitment}, {"labels", t.Labels, was.Labels}} {
+	for _, kv := range [][4]string{{"parent", t.Parent, was.Parent, t.Parent}, {"target", target, was.Target, t.Target}, {"commitment", t.Commitment, was.Commitment, t.Commitment}, {"labels", t.Labels, was.Labels, t.Labels}} {
 		switch {
+		case kv[1] != "" && kv[3] == kv[2] && slices.Contains(strings.Fields(was.fromJira), kv[0]):
 		case kv[1] != "":
 			lines = append(lines, kv[0]+": "+kv[1])
-		case kv[2] != "" && has(kv[0]):
+		case has(t.jira, kv[0]) || kv[2] != "" && has(t.Notes, kv[0]):
 			lines = append(lines, kv[0]+":")
 		}
 	}

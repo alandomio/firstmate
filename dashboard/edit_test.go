@@ -60,6 +60,7 @@ exit 0
 			item(MainHome, "F-1", "in_flight", "ship", "parent: S-1"),
 			held,
 			item("mate", "M-1", "queued", "epic", ""),
+			item(MainHome, "J-1", "queued", "task", "Nota mia.\n\n"+jiraTestBlock),
 		},
 		Runs: []Run{{Home: MainHome, ID: "T-1", State: "working"}},
 	}
@@ -539,5 +540,44 @@ func TestLabelsSplitAndJoin(t *testing.T) {
 	now.Labels = ""
 	if got := joinBody(now, quoted); !strings.HasSuffix(got, "\nlabels:") {
 		t.Errorf("a quoted labels line must be cleared: %q", got)
+	}
+}
+
+const jiraTestBlock = "jira-sync: GOP-7 · Task · To Do · aperto · https://example.atlassian.net/browse/GOP-7\n" +
+	"parent: S-1\nlabels: jira-a\n> Descrizione **Jira**.\njira-sync: fine GOP-7"
+
+// The Jira block belongs to the nightly sync: no dashboard form shows it as
+// text to edit, and every save writes it back exactly as it was.
+func TestEditKeepsTheJiraBlockAsItWas(t *testing.T) {
+	for _, path := range []string{"/task/principale/J-1", "/task/principale/J-1/modifica"} {
+		page := newEditFixture(t).get(t, path)
+		if !strings.Contains(page, ">Nota mia.</textarea>") || strings.Contains(page, "jira-sync") {
+			t.Errorf("%s: the notes to edit must be the captain's own, without the Jira block:\n%s", path, page)
+		}
+	}
+	for _, c := range []struct {
+		name string
+		form []string
+		body string
+	}{
+		{"notes", []string{"campi", "note", "note", "Nota nuova."}, "Nota nuova.\n\n" + jiraTestBlock},
+		{"a label added", []string{"campi", "etichette", "etichette", "jira-a", "aggiungi", "mia"}, "Nota mia.\n\n" + jiraTestBlock + "\nlabels: jira-a, mia"},
+		{"every label removed", []string{"campi", "etichette", "etichette", ""}, "Nota mia.\n\n" + jiraTestBlock + "\nlabels:"},
+		{"the full form unchanged but the notes", []string{"titolo", "Titolo J-1", "progetto", "demo", "priorita", "2", "sotto", "S-1", "etichette", "jira-a", "note", "Altro."}, "Altro.\n\n" + jiraTestBlock},
+	} {
+		f := newEditFixture(t)
+		it := f.server.snapshot().Items[6]
+		form := f.form(append([]string{"casa", MainHome, "id", "J-1", "versione", version(it)}, c.form...)...)
+		if w := f.post(savePath, form); w.Code != http.StatusSeeOther {
+			t.Fatalf("%s: code = %d: %s", c.name, w.Code, w.Body)
+		}
+		f.want(t, "BODY<"+c.body+">")
+	}
+}
+
+func TestInPlacePriorityCannotBeCleared(t *testing.T) {
+	page := newEditFixture(t).get(t, "/task/principale/T-1")
+	if strings.Contains(page, `aria-label="Priorità"><option value="">nessuna</option>`) {
+		t.Error("an item with a priority must not offer to clear it, which saving refuses")
 	}
 }

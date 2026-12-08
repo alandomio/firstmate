@@ -444,16 +444,8 @@ var (
 // the Jira description, unquoted, when the body carries a Jira block.
 func description(body string) (template.HTML, *jiraBlock) {
 	lines := strings.Split(body, "\n")
-	for i, line := range lines {
-		m := jiraStart.FindStringSubmatch(line)
-		if m == nil {
-			continue
-		}
-		end := slices.Index(lines[i+1:], "jira-sync: fine "+m[1])
-		if end < 0 {
-			break
-		}
-		end += i + 1
+	if i, end, ok := jiraSpan(lines); ok {
+		m := jiraStart.FindStringSubmatch(lines[i])
 		j := &jiraBlock{Key: m[1]}
 		fields := strings.Split(m[2], " · ")
 		for k, f := range fields {
@@ -475,6 +467,18 @@ func description(body string) (template.HTML, *jiraBlock) {
 		return markdown(notes), j
 	}
 	return markdown(strings.TrimSpace(body)), nil
+}
+
+// jiraSpan finds the first Jira block in lines, from its header through its
+// closing line; ok is false when there is none or it is not closed.
+func jiraSpan(lines []string) (start, end int, ok bool) {
+	for i, line := range lines {
+		if m := jiraStart.FindStringSubmatch(line); m != nil {
+			end := slices.Index(lines[i+1:], "jira-sync: fine "+m[1])
+			return i, end + i + 1, end >= 0
+		}
+	}
+	return 0, 0, false
 }
 
 type taskView struct {
@@ -540,7 +544,8 @@ func (s *Server) task(w http.ResponseWriter, r *http.Request) {
 		v.Editable = true
 		if !it.Cut {
 			e := s.editForm(snap, editView{Level: levelOf(it), Home: it.Home, ID: it.ID, Title: it.Title, Repo: it.Repo,
-				Priority: it.Priority, Text: splitBody(it.Body), Version: version(it)})
+				Priority: it.Priority, Text: splitBody(it.Body), Version: version(it),
+				FixedRepo: it.Repo != "", FixedPrio: it.Priority != ""})
 			v.Edit = &e
 		}
 		if err := closable(it, v.Runs); err != nil {
