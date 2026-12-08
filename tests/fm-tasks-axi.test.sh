@@ -239,6 +239,30 @@ test_wrapper_single_home() {
   pass "fm-tasks-axi.sh keeps the single-home layout addressing its own code-root backlog"
 }
 
+# list --body-keys returns the named key lines of every body whole, even past
+# the 500-character cut of an ordinary list, and leaves the backlog untouched.
+test_wrapper_body_keys() {
+  local dir out before long
+  dir=$(make_split body-keys)
+  long=$(printf 'testo lungo %.0s' $(seq 1 60))
+  printf '## In flight\n\n## Queued\n- [ ] bk-1 - Con chiavi in fondo (kind: task)\n  Note.\n  %s\n  > parent: citato\n  Parent: bk-0\n  labels: uno, due\n  tickets : T-1\n  other: x\n- [ ] bk-2 - Senza chiavi\n  solo testo\n\n## Done\n' \
+    "$long" > "$dir/home/data/backlog.md"
+  before=$(cat "$dir/home/data/backlog.md")
+  out=$(wrapper_from_code "$dir" list --fields body) || fail "plain list failed"
+  assert_contains "$out" "truncated" "the fixture body must be cut by a plain list"
+  out=$(wrapper_from_code "$dir" list --fields body --body-keys parent,labels,tickets) || fail "list --body-keys failed"
+  assert_contains "$out" 'bk-1,queued,task,"-",Con chiavi in fondo,"Parent: bk-0\nlabels: uno, due\ntickets : T-1"' "key lines were not returned whole"
+  assert_contains "$out" 'bk-2,queued,task,"-",Senza chiavi,""' "a body without key lines must read empty"
+  assert_equals "$before" "$(cat "$dir/home/data/backlog.md")" "list --body-keys changed the backlog"
+  if wrapper_from_code "$dir" show bk-1 --body-keys parent >/dev/null 2>&1; then
+    fail "--body-keys outside list must be refused"
+  fi
+  if wrapper_from_code "$dir" list --body-keys 'a b' >/dev/null 2>&1; then
+    fail "--body-keys with a malformed name list must be refused"
+  fi
+  pass "fm-tasks-axi.sh list --body-keys reads whole key lines past the list cut without touching the backlog"
+}
+
 test_guard_reports_regular_code_root_backlog
 test_guard_reports_foreign_link_and_archive
 test_guard_silent_for_single_home
@@ -249,6 +273,7 @@ if [ "$HAVE_TASKS_AXI" = 1 ]; then
   test_wrapper_refusals
   test_wrapper_refuses_add_start
   test_wrapper_single_home
+  test_wrapper_body_keys
 else
   echo "skip: tasks-axi not found; home-addressing cases not run"
 fi

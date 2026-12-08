@@ -4,17 +4,21 @@
 <div class="scheda">
 {{if $v.Parents}}<div class="mut">{{range $i, $p := $v.Parents}}{{if $i}} › {{end}}<a href="{{href $p.Home $p.ID}}">{{$p.ID}} {{$p.Title}}</a>{{end}}</div>{{end}}
 <h1>{{$v.Item.ID}} · {{$v.Item.Title}}</h1>
+{{with $v.Edit}}<details class="inplace titolo"><summary>✎ Titolo</summary><form method="post" action="/piano/salva" data-modale>{{template "hidden" (fields $v "titolo")}}<input name="titolo" required maxlength="200" value="{{.Title}}" autocomplete="off" aria-label="Titolo"><button class="pri">Salva</button></form></details>{{end}}
 {{template "edited" $v.Edited}}
-<div class="row azioni">{{if $v.Editable}}<a class="btn" href="{{href $v.Item.Home $v.Item.ID}}/modifica">Modifica</a>{{if eq $v.Item.Kind "epic"}}<a class="btn" href="{{newUnder "story" (node $v.Item)}}">+ Storia</a>{{else if eq $v.Item.Kind "story"}}<a class="btn" href="{{newUnder "task" (node $v.Item)}}">+ Task</a>{{end}}
+<div class="row azioni">{{if $v.Editable}}<a class="btn" href="{{href $v.Item.Home $v.Item.ID}}/modifica">Modifica tutto</a>{{if eq $v.Item.Kind "epic"}}<a class="btn" href="{{newUnder "story" (node $v.Item)}}">+ Storia</a>{{else if eq $v.Item.Kind "story"}}<a class="btn" href="{{newUnder "task" (node $v.Item)}}">+ Task</a>{{end}}
 {{if $v.NoClose}}<span class="mut">{{$v.NoClose}}</span>{{else}}<form method="post" action="/piano/chiudi"><input type="hidden" name="csrf" value="{{$v.Token}}"><input type="hidden" name="casa" value="{{$v.Item.Home}}"><input type="hidden" name="id" value="{{$v.Item.ID}}"><button>Chiudi</button></form>{{end}}{{end}}
 {{template "verify" (verifyArgs $v "")}}</div>
-<div class="row">{{with $v.Item.Priority}}<span class="tag {{tone .}}">{{priority .}}</span>{{end}}<span class="tag {{tone $v.Status}}">{{$v.Status}}</span>{{with $v.Item.Repo}}<span class="tag">{{.}}</span>{{end}}{{with $v.Item.Kind}}<span class="tag">{{.}}</span>{{end}}</div>
+<div class="row">{{with $v.Item.Priority}}<span class="tag {{tone .}}">{{priority .}}</span>{{end}}<span class="tag {{tone $v.Status}}">{{$v.Status}}</span>{{with $v.Item.Repo}}<span class="tag">{{.}}</span>{{end}}{{with $v.Item.Kind}}<span class="tag">{{.}}</span>{{end}}{{range $v.Keys.Labels}}<span class="tag etq">{{.}}</span>{{end}}</div>
 {{with $v.Risk}}<div class="risk">⚠ Data a rischio: {{.}}</div>{{end}}
 {{if and $v.Item.Held $v.Item.HoldReason}}<div class="risk"><b>{{if eq $v.Item.HoldKind "captain"}}Decisione in attesa{{else}}In sospeso{{with $v.Item.HoldKind}} ({{.}}){{end}}{{end}}</b><div class="text">{{$v.Item.HoldReason}}</div></div>{{end}}
 <div class="two">
 <div class="stack">
 <div class="box">
-{{range $v.Sections}}<h2>{{.Title}}</h2><div class="text">{{.Text}}</div>{{else}}<p class="mut">Nessuna descrizione.</p>{{end}}
+<div class="row"><h2 class="sp">Descrizione</h2>{{with $v.Edit}}<details class="inplace descr"><summary>✎ Modifica</summary><form method="post" action="/piano/salva" data-modale>{{template "hidden" (fields $v "note")}}<textarea name="note" rows="14" maxlength="20000" aria-label="Descrizione">{{.Text.Notes}}</textarea><p class="mut">Markdown: # titoli, - elenchi, **grassetto**, `codice`, [testo](https://…), tabelle con |.</p><button class="pri">Salva</button></form></details>{{end}}</div>
+{{if $v.Notes}}<div class="md">{{$v.Notes}}</div>{{end}}
+{{with $v.Jira}}<div class="jira"><div class="row mut"><span>Da Jira</span>{{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener">{{.Key}}</a>{{else}}<span>{{.Key}}</span>{{end}}{{with .Type}}<span class="tag">{{.}}</span>{{end}}{{with .Status}}<span class="tag">{{.}}</span>{{end}}</div><div class="md">{{.Text}}</div></div>{{end}}
+{{if not (or $v.Notes $v.Jira)}}<p class="mut">Nessuna descrizione.</p>{{end}}
 </div>
 {{range $v.PipelineErrs}}<div class="risk">⚠ {{.}}</div>{{end}}
 {{range $v.Pipelines}}{{template "pipeline" .}}{{end}}
@@ -33,13 +37,19 @@
 <section class="box">
 <h3>Campi</h3>
 <dl class="kv">
+<dt>Etichette</dt><dd>{{if $v.Edit}}<div class="row etichette">{{range $v.Keys.Labels}}<form method="post" action="/piano/salva" data-modale class="etq">{{template "hidden" (fields $v "etichette")}}<input type="hidden" name="etichette" value="{{without $v.Keys.Labels .}}"><span class="tag etq">{{.}}<button aria-label="Togli l'etichetta {{.}}" title="Togli">×</button></span></form>{{end}}</div>
+<form method="post" action="/piano/salva" data-modale class="row aggiungi">{{template "hidden" (fields $v "etichette")}}<input type="hidden" name="etichette" value="{{join $v.Keys.Labels}}"><input name="aggiungi" maxlength="200" placeholder="nuova etichetta" aria-label="Nuova etichetta" autocomplete="off" required><button>Aggiungi</button></form>
+{{else}}{{range $v.Keys.Labels}}<span class="tag etq">{{.}}</span> {{else}}<span class="mut">nessuna</span>{{end}}{{end}}</dd>
 <dt>Casa</dt><dd>{{$v.Item.Home}}{{if $v.Item.Archived}} (archivio){{end}}</dd>
 <dt>Stato nel backlog</dt><dd>{{if eq $v.Item.State "done"}}chiuso{{else if eq $v.Item.State "in_flight"}}in corso{{else}}in coda{{end}}</dd>
 {{with $v.Item.Kind}}<dt>Tipo</dt><dd>{{.}}</dd>{{end}}
 {{with $v.Item.Repo}}<dt>Progetto</dt><dd>{{.}}</dd>{{end}}
-{{with $v.Item.Priority}}<dt>Priorità</dt><dd>{{priority .}}</dd>{{end}}
-{{with $v.Keys.Parent}}<dt>Sotto a</dt><dd>{{.}}</dd>{{end}}
-{{if not $v.Keys.Target.IsZero}}<dt>Data obiettivo</dt><dd>{{date $v.Keys.Target}}</dd>{{end}}
+{{if $v.Edit}}<dt>Priorità</dt><dd><details class="inplace"><summary>{{with $v.Item.Priority}}{{priority .}}{{else}}nessuna{{end}} ✎</summary><form method="post" action="/piano/salva" data-modale class="row">{{template "hidden" (fields $v "priorita")}}<select name="priorita" aria-label="Priorità">{{if not $v.Edit.FixedPrio}}<option value="">nessuna</option>{{end}}{{range (list "0" "1" "2" "3" "4")}}<option value="{{.}}"{{if eq . $v.Item.Priority}} selected{{end}}>P{{.}}</option>{{end}}</select><button class="pri">Salva</button></form></details></dd>
+{{else}}{{with $v.Item.Priority}}<dt>Priorità</dt><dd>{{priority .}}</dd>{{end}}{{end}}
+{{if and $v.Edit $v.Edit.ParentNeed}}<dt>Sotto a</dt><dd><details class="inplace"><summary>{{with $v.Keys.Parent}}{{.}}{{else}}nessuno{{end}} ✎</summary><form method="post" action="/piano/salva" data-modale class="row">{{template "hidden" (fields $v "sotto")}}<select name="sotto" aria-label="Sotto a"><option value="">nessuno</option>{{$cur := $v.Edit.Text.Parent}}{{if and $cur (not (hasParent $v.Edit.Parents $cur))}}<option value="{{$cur}}" selected>{{$cur}} · non tra quelli aperti</option>{{end}}{{range $v.Edit.Parents}}<option value="{{.ID}}"{{if eq .ID $cur}} selected{{end}}>{{.ID}} · {{.Title}}{{if ne .Home "principale"}} ({{.Home}}){{end}}</option>{{end}}</select><button class="pri">Salva</button></form></details></dd>
+{{else}}{{with $v.Keys.Parent}}<dt>Sotto a</dt><dd>{{.}}</dd>{{end}}{{end}}
+{{if and $v.Edit $v.Edit.CanTarget}}<dt>Data obiettivo</dt><dd><details class="inplace"><summary>{{if not $v.Keys.Target.IsZero}}{{date $v.Keys.Target}}{{else}}nessuna{{end}} ✎</summary><form method="post" action="/piano/salva" data-modale class="row">{{template "hidden" (fields $v "data")}}<input type="date" name="data" value="{{$v.Edit.Text.Target}}" aria-label="Data obiettivo"><button class="pri">Salva</button></form></details></dd>
+{{else}}{{if not $v.Keys.Target.IsZero}}<dt>Data obiettivo</dt><dd>{{date $v.Keys.Target}}</dd>{{end}}{{end}}
 {{with $v.Keys.Commitment}}<dt>Impegno</dt><dd>{{.}}</dd>{{end}}
 {{with $v.Item.Created}}<dt>Creato</dt><dd>{{.}}</dd>{{end}}
 {{with $v.Item.Closed}}<dt>Chiuso</dt><dd>{{.}}</dd>{{end}}
@@ -47,6 +57,7 @@
 {{if $v.Blocks}}<dt>Blocca</dt><dd>{{range $v.Blocks}}<div><a href="{{href .Home .ID}}">{{.ID}}</a> {{.Title}}</div>{{end}}</dd>{{end}}
 {{range $v.Item.Links}}<dt>{{if eq .Kind "pr"}}MR/PR{{else if eq .Kind "report"}}Rapporto{{else}}{{.Kind}}{{end}}</dt><dd>{{if webURL .URL}}{{template "change" .URL}}{{else}}{{.URL}}{{end}}</dd>{{end}}
 </dl>
+{{if and $v.Edit $v.Jira}}<p class="mut nota-jira">Collegato a Jira: alla sincronizzazione notturna il testo da Jira e i campi che Jira valorizza (etichette, padre, data) tornano come su Jira.</p>{{end}}
 </section>
 <section class="box">
 <h3>Ticket di supporto</h3>
@@ -56,6 +67,8 @@
 </div>
 </div>
 {{end}}
+
+{{define "hidden"}}<input type="hidden" name="csrf" value="{{.View.Edit.Token}}"><input type="hidden" name="richiesta" value="{{request}}"><input type="hidden" name="casa" value="{{.View.Item.Home}}"><input type="hidden" name="id" value="{{.View.Item.ID}}"><input type="hidden" name="versione" value="{{.View.Edit.Version}}"><input type="hidden" name="campi" value="{{.Fields}}">{{end}}
 
 {{define "pipeline"}}
 <section class="box">

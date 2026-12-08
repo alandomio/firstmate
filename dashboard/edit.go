@@ -140,17 +140,24 @@ func (s *Source) WritePlan(ctx context.Context, snap *Snapshot, c Change) (id st
 type planText struct {
 	Notes                      string
 	Parent, Target, Commitment string
+	Labels                     string // comma-separated, as splitLabels reads them
 	targetLine                 string // the target as written, kept while its date is unchanged
+	jira                       string // the Jira block, kept out of the notes and written back as is
+	fromJira                   string // the keys whose effective line sits in the Jira block
 }
 
-var editedKeys = []string{"parent", "target", "commitment"}
+var editedKeys = []string{"parent", "target", "commitment", "labels"}
 
 // splitBody takes out the effective (last) line of each edited key; every other
 // line, earlier quoted key lines and tickets included, stays in the notes. An
 // empty key line, which clears an earlier one, and a target with no date stay
-// in the notes as written.
+// in the notes as written. The Jira block stays out of the notes whole: a key
+// whose effective line sits in it keeps that line there, and an empty key line
+// after it, which clears the block's, is taken out to be written back.
 func splitBody(body string) planText {
 	lines := strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n")
+	start, end, block := jiraSpan(lines)
+	inBlock := func(i int) bool { return block && start <= i && i <= end }
 	last := map[string]int{}
 	for i, line := range lines {
 		if m := keyLine.FindStringSubmatch(line); m != nil {
@@ -158,6 +165,9 @@ func splitBody(body string) planText {
 		}
 	}
 	var t planText
+	if block {
+		t.jira = strings.Join(lines[start:end+1], "\n")
+	}
 	drop := map[int]bool{}
 	for _, key := range editedKeys {
 		i, ok := last[key]
@@ -165,6 +175,13 @@ func splitBody(body string) planText {
 			continue
 		}
 		value := strings.TrimSpace(keyLine.FindStringSubmatch(lines[i])[2])
+		if value == "" && block && i > end && slices.ContainsFunc(lines[start:end+1], func(l string) bool {
+			m := keyLine.FindStringSubmatch(l)
+			return m != nil && strings.EqualFold(m[1], key)
+		}) {
+			drop[i] = true
+			continue
+		}
 		switch key {
 		case "parent":
 			if t.Parent = strings.Trim(value, "`"); t.Parent == "" {
@@ -181,12 +198,20 @@ func splitBody(body string) planText {
 				continue
 			}
 			t.Commitment = value
+		case "labels":
+			if t.Labels = strings.Join(splitLabels(value), ", "); t.Labels == "" {
+				continue
+			}
 		}
-		drop[i] = true
+		if inBlock(i) {
+			t.fromJira += key + " "
+		} else {
+			drop[i] = true
+		}
 	}
 	var rest []string
 	for i, line := range lines {
-		if !drop[i] {
+		if !drop[i] && !inBlock(i) {
 			rest = append(rest, line)
 		}
 	}
@@ -194,11 +219,13 @@ func splitBody(body string) planText {
 	return t
 }
 
-// joinBody writes the key lines after the notes. A key cleared from was whose
-// name is still quoted in the notes gets an empty line, so the quote does not win.
+// joinBody writes the notes, the Jira block as it was, and the key lines after
+// them. A key cleared from was whose name is still quoted in the notes, or that
+// the Jira block sets, gets an empty line, so the quote or the block does not
+// win; a key the Jira block sets and the form left unchanged gets no line.
 func joinBody(t, was planText) string {
-	has := func(key string) bool {
-		for _, line := range strings.Split(t.Notes, "\n") {
+	has := func(text, key string) bool {
+		for _, line := range strings.Split(text, "\n") {
 			if m := keyLine.FindStringSubmatch(line); m != nil && strings.EqualFold(m[1], key) {
 				return true
 			}
@@ -209,15 +236,22 @@ func joinBody(t, was planText) string {
 	if t.Notes != "" {
 		lines = append(lines, t.Notes)
 	}
+	if t.jira != "" {
+		if len(lines) > 0 {
+			lines = append(lines, "")
+		}
+		lines = append(lines, t.jira)
+	}
 	target := t.Target
 	if target != "" && isoPrefix.FindString(t.targetLine) == target {
 		target = t.targetLine
 	}
-	for _, kv := range [][3]string{{"parent", t.Parent, was.Parent}, {"target", target, was.Target}, {"commitment", t.Commitment, was.Commitment}} {
+	for _, kv := range [][4]string{{"parent", t.Parent, was.Parent, t.Parent}, {"target", target, was.Target, t.Target}, {"commitment", t.Commitment, was.Commitment, t.Commitment}, {"labels", t.Labels, was.Labels, t.Labels}} {
 		switch {
+		case kv[1] != "" && kv[3] == kv[2] && slices.Contains(strings.Fields(was.fromJira), kv[0]):
 		case kv[1] != "":
 			lines = append(lines, kv[0]+": "+kv[1])
-		case kv[2] != "" && has(kv[0]):
+		case has(t.jira, kv[0]) || kv[2] != "" && has(t.Notes, kv[0]):
 			lines = append(lines, kv[0]+":")
 		}
 	}
@@ -392,13 +426,31 @@ func formText(r *http.Request, name, label string, limit int) (string, error) {
 	return v, nil
 }
 
+// formFields are the fields a form may name in "campi" to change only those.
+var formFields = []string{"titolo", "note", "progetto", "priorita", "sotto", "data", "impegno", "etichette"}
+
 // readForm validates a posted form into v, starting from what the page showed.
-// v.Text holds the item's current text, so its current parent is kept as is.
+// v holds the item's current fields, so its current parent is kept as is, and
+// a form of the task page that names its fields in "campi" leaves the others
+// as they are.
 func readForm(r *http.Request, snap *Snapshot, v *editView) error {
 	was := v.Text
+	want := func(string) bool { return true }
+	if campi := r.PostFormValue("campi"); campi != "" && !v.New {
+		named := map[string]bool{}
+		for _, f := range strings.Split(campi, ",") {
+			if !slices.Contains(formFields, f) {
+				return fmt.Errorf("campo %q sconosciuto", f)
+			}
+			named[f] = true
+		}
+		want = func(f string) bool { return named[f] }
+	}
 	var err error
-	if v.Title, err = formText(r, "titolo", "titolo", titleLimit); err != nil {
-		return err
+	if want("titolo") {
+		if v.Title, err = formText(r, "titolo", "titolo", titleLimit); err != nil {
+			return err
+		}
 	}
 	if v.Title == "" {
 		return errors.New("scrivi un titolo")
@@ -406,21 +458,35 @@ func readForm(r *http.Request, snap *Snapshot, v *editView) error {
 	if strings.HasPrefix(v.Title, "-") {
 		return errors.New("il titolo non può iniziare con un trattino")
 	}
-	v.Text.Notes = strings.TrimSpace(strings.ReplaceAll(r.PostFormValue("note"), "\r\n", "\n"))
+	if want("note") {
+		v.Text.Notes = strings.TrimSpace(strings.ReplaceAll(r.PostFormValue("note"), "\r\n", "\n"))
+	}
 	if len(v.Text.Notes) > notesLimit {
 		return fmt.Errorf("note: al massimo %d caratteri", notesLimit)
 	}
-	if v.Repo, err = formText(r, "progetto", "progetto", 100); err != nil {
-		return err
+	if want("progetto") {
+		if v.Repo, err = formText(r, "progetto", "progetto", 100); err != nil {
+			return err
+		}
 	}
 	if v.Repo != "" && !repoPattern.MatchString(v.Repo) {
 		return errors.New("progetto: solo lettere, cifre e . _ / -")
 	}
-	if v.Priority = r.PostFormValue("priorita"); v.Priority != "" && !slices.Contains([]string{"0", "1", "2", "3", "4"}, v.Priority) {
+	if want("priorita") {
+		v.Priority = r.PostFormValue("priorita")
+	}
+	if v.Priority != "" && !slices.Contains([]string{"0", "1", "2", "3", "4"}, v.Priority) {
 		return errors.New("priorità non valida")
 	}
-	if v.Text.Parent, err = formText(r, "sotto", "elemento padre", 100); err != nil {
-		return err
+	if want("etichette") {
+		if v.Text.Labels, err = formLabels(r.PostFormValue("etichette") + "," + r.PostFormValue("aggiungi")); err != nil {
+			return err
+		}
+	}
+	if want("sotto") {
+		if v.Text.Parent, err = formText(r, "sotto", "elemento padre", 100); err != nil {
+			return err
+		}
 	}
 	if v.Text.Parent != "" && v.Text.Parent != was.Parent {
 		want := parentLevel(v.Level)
@@ -435,16 +501,48 @@ func readForm(r *http.Request, snap *Snapshot, v *editView) error {
 		return fmt.Errorf("scegli sotto quale %s va", levelNames[parentLevel(v.Level)])
 	}
 	if v.Level != "task" {
-		if v.Text.Target = strings.TrimSpace(r.PostFormValue("data")); v.Text.Target != "" {
-			if _, err := time.Parse(time.DateOnly, v.Text.Target); err != nil {
-				return errors.New("data obiettivo non valida (AAAA-MM-GG)")
+		if want("data") {
+			if v.Text.Target = strings.TrimSpace(r.PostFormValue("data")); v.Text.Target != "" {
+				if _, err := time.Parse(time.DateOnly, v.Text.Target); err != nil {
+					return errors.New("data obiettivo non valida (AAAA-MM-GG)")
+				}
 			}
 		}
-		if v.Text.Commitment, err = formText(r, "impegno", "impegno", lineLimit); err != nil {
-			return err
+		if want("impegno") {
+			if v.Text.Commitment, err = formText(r, "impegno", "impegno", lineLimit); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
+}
+
+const (
+	labelLimit  = 50 // characters of one label
+	labelsLimit = 30 // labels on one item
+)
+
+// formLabels reads labels separated by commas; blanks inside one become dashes,
+// as a Jira label has none.
+func formLabels(value string) (string, error) {
+	if strings.ContainsAny(value, "\r\n") {
+		return "", errors.New("etichette: una riga sola")
+	}
+	var labels []string
+	for _, l := range strings.Split(value, ",") {
+		l = strings.Join(strings.Fields(l), "-")
+		switch {
+		case l == "", slices.Contains(labels, l):
+			continue
+		case len([]rune(l)) > labelLimit:
+			return "", fmt.Errorf("etichetta %q: al massimo %d caratteri", l, labelLimit)
+		}
+		labels = append(labels, l)
+	}
+	if len(labels) > labelsLimit {
+		return "", fmt.Errorf("etichette: al massimo %d", labelsLimit)
+	}
+	return strings.Join(labels, ", "), nil
 }
 
 // describe lists the fields of a change for firstmate.
@@ -464,6 +562,9 @@ func describe(v editView) string {
 	}
 	if v.Text.Commitment != "" {
 		parts = append(parts, "impegno: "+v.Text.Commitment)
+	}
+	if v.Text.Labels != "" {
+		parts = append(parts, "etichette "+v.Text.Labels)
 	}
 	return strings.Join(parts, ", ")
 }
@@ -540,6 +641,7 @@ func (s *Server) save(w http.ResponseWriter, r *http.Request) {
 		}
 		was := splitBody(full.Body)
 		v.Version, v.Text = version(full), was
+		v.Title, v.Repo, v.Priority = full.Title, full.Repo, full.Priority
 		if err := readForm(r, snap, &v); err != nil {
 			v.Err = err.Error()
 			s.renderEdit(w, r, snap, v, http.StatusBadRequest)
@@ -575,10 +677,12 @@ func (s *Server) save(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, f := range []struct{ label, old, now string }{
 			{"elemento padre", was.Parent, v.Text.Parent}, {"data obiettivo", was.Target, v.Text.Target},
-			{"impegno", was.Commitment, v.Text.Commitment},
+			{"impegno", was.Commitment, v.Text.Commitment}, {"etichette", was.Labels, v.Text.Labels},
 		} {
 			switch {
 			case f.old == f.now:
+			case f.now == "" && f.label == "etichette":
+				what = append(what, "etichette tolte")
 			case f.now == "":
 				what = append(what, f.label+" tolto")
 			default:

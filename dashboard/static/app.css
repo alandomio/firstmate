@@ -133,3 +133,45 @@ dialog#modale{margin:auto;padding:0;width:min(1100px,calc(100vw - 24px));max-hei
 dialog#modale::backdrop{background:rgb(0 0 0 / .45)}
 .modale-barra{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:12px;padding:10px 16px;background:var(--card);border-bottom:1px solid var(--line)}
 .modale-corpo{padding:16px 24px 24px}
+
+/* Item text rendered from Markdown, and the in-place forms of a task page. */
+.md{overflow-wrap:anywhere}
+.md>*+*{margin-top:10px}
+.md h2{font-size:18px;margin:20px 0 8px}
+.md h3{font-size:16px;margin:16px 0 6px}
+.md h4,.md h5,.md h6{font-size:15px;margin:14px 0 4px}
+.md>h2:first-child,.md>h3:first-child{margin-top:0}
+.md ul,.md ol{padding-left:22px}
+.md li+li{margin-top:2px}
+.md blockquote{border-left:3px solid var(--line2);padding:2px 12px;color:var(--mut)}
+.md code{font:13px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--sel);border-radius:5px;padding:1px 5px}
+.md pre{background:var(--sel);border-radius:10px;padding:10px 12px;overflow-x:auto}
+.md pre code{background:none;padding:0;white-space:pre}
+.md hr{border:0;border-top:1px solid var(--line)}
+.md .tabella{overflow-x:auto}
+.md table{border-collapse:collapse;font-size:14px}
+.md th,.md td{border:1px solid var(--line2);padding:4px 8px;text-align:left;vertical-align:top}
+.md th{background:var(--sel)}
+.md .al-center{text-align:center}
+.md .al-right{text-align:right}
+.jira{margin-top:16px;padding-top:12px;border-top:1px solid var(--line)}
+.jira>.row{margin-bottom:8px;font-size:14px}
+.etq{background:var(--sel);border-color:var(--sel)}
+.etq button{border:0;background:none;padding:0 0 0 4px;cursor:pointer;color:var(--mut);font-size:1em;line-height:1}
+.etq button:hover{color:var(--red)}
+form.etq{display:inline}
+.etichette{margin-bottom:6px}
+.aggiungi input,.inplace input,.inplace select{font:inherit;font-size:14px;color:var(--fg);background:var(--card);border:1px solid var(--line2);border-radius:8px;padding:4px 8px;min-height:34px;min-width:0}
+.aggiungi input{flex:1;min-width:140px;max-width:220px}
+.aggiungi button,.inplace button{padding:4px 12px}
+.inplace>summary{cursor:pointer;list-style:none;color:var(--link)}
+.inplace>summary::-webkit-details-marker{display:none}
+.inplace[open]>summary{color:var(--mut)}
+.inplace form{margin-top:6px}
+.inplace.titolo{margin:-10px 0 12px;font-size:14px}
+.inplace.titolo form{display:flex;gap:8px;flex-wrap:wrap}
+.inplace.titolo input{flex:1;min-width:240px}
+.inplace.descr form{display:block}
+.inplace.descr textarea{font:13px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace}
+.box>.row>h2{margin:0}
+.nota-jira{font-size:13px;margin-top:12px}

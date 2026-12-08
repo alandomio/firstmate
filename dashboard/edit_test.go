@@ -60,6 +60,7 @@ exit 0
 			item(MainHome, "F-1", "in_flight", "ship", "parent: S-1"),
 			held,
 			item("mate", "M-1", "queued", "epic", ""),
+			item(MainHome, "J-1", "queued", "task", "Nota mia.\n\n"+jiraTestBlock),
 		},
 		Runs: []Run{{Home: MainHome, ID: "T-1", State: "working"}},
 	}
@@ -480,5 +481,103 @@ func TestBoardFlagsRisk(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("board lacks %q", want)
 		}
+	}
+}
+
+// A form of the task page names its fields in "campi"; the others stay as they are.
+func TestInPlaceFormChangesOnlyItsFields(t *testing.T) {
+	f := newEditFixture(t)
+	page := f.get(t, "/task/principale/E-1")
+	for _, want := range []string{`name="campi" value="etichette"`, `name="campi" value="data"`, `name="campi" value="titolo"`,
+		`name="campi" value="note"`, `name="campi" value="priorita"`, `name="aggiungi"`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("task page lacks %q", want)
+		}
+	}
+	it := f.server.snapshot().Items[0]
+	form := f.form("casa", MainHome, "id", "E-1", "versione", version(it), "campi", "etichette", "etichette", "", "aggiungi", "da fare, ux,  ux ")
+	if w := f.post(savePath, form); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/task/principale/E-1" {
+		t.Fatalf("code = %d: %s", w.Code, w.Body)
+	}
+	f.want(t, "[update] [E-1] [--body-file]", "BODY<Contesto.\ntarget: 2026-12-01\ncommitment: riunione\nlabels: da-fare, ux>",
+		"il capitano ha modificato epic E-1 «Titolo E-1» nella casa principale: etichette da-fare, ux.")
+	if c := f.calls(t); strings.Contains(c, "--title") || strings.Contains(c, "--priority") || strings.Contains(c, "--repo") {
+		t.Errorf("fields the form did not carry were rewritten:\n%s", c)
+	}
+}
+
+func TestInPlaceFormRefusals(t *testing.T) {
+	f := newEditFixture(t)
+	it := f.server.snapshot().Items[0]
+	for name, form := range map[string]url.Values{
+		"unknown field": f.form("casa", MainHome, "id", "E-1", "versione", version(it), "campi", "stato"),
+		"stale":         f.form("casa", MainHome, "id", "E-1", "versione", "vecchia", "campi", "titolo", "titolo", "Altro"),
+		"long label":    f.form("casa", MainHome, "id", "E-1", "versione", version(it), "campi", "etichette", "aggiungi", strings.Repeat("x", 51)),
+	} {
+		if w := f.post(savePath, form); w.Code == http.StatusSeeOther {
+			t.Errorf("%s: saved", name)
+		}
+	}
+	if strings.Contains(f.calls(t), "[update]") {
+		t.Errorf("a refused form wrote:\n%s", f.calls(t))
+	}
+}
+
+func TestLabelsSplitAndJoin(t *testing.T) {
+	was := splitBody("Note.\nlabels: a,b, a\nparent: E-1")
+	if was.Labels != "a, b" || was.Notes != "Note." || was.Parent != "E-1" {
+		t.Fatalf("split = %+v", was)
+	}
+	now := was
+	now.Labels = ""
+	if got := joinBody(now, was); got != "Note.\nparent: E-1" {
+		t.Errorf("removing every label = %q", got)
+	}
+	// A labels line quoted in the notes is cleared by an empty one.
+	quoted := splitBody("Nota: labels: x\nlabels: x\n> labels: y")
+	quoted.Notes += "\nlabels: z"
+	now = quoted
+	now.Labels = ""
+	if got := joinBody(now, quoted); !strings.HasSuffix(got, "\nlabels:") {
+		t.Errorf("a quoted labels line must be cleared: %q", got)
+	}
+}
+
+const jiraTestBlock = "jira-sync: GOP-7 · Task · To Do · aperto · https://example.atlassian.net/browse/GOP-7\n" +
+	"parent: S-1\nlabels: jira-a\n> Descrizione **Jira**.\njira-sync: fine GOP-7"
+
+// The Jira block belongs to the nightly sync: no dashboard form shows it as
+// text to edit, and every save writes it back exactly as it was.
+func TestEditKeepsTheJiraBlockAsItWas(t *testing.T) {
+	for _, path := range []string{"/task/principale/J-1", "/task/principale/J-1/modifica"} {
+		page := newEditFixture(t).get(t, path)
+		if !strings.Contains(page, ">Nota mia.</textarea>") || strings.Contains(page, "jira-sync") {
+			t.Errorf("%s: the notes to edit must be the captain's own, without the Jira block:\n%s", path, page)
+		}
+	}
+	for _, c := range []struct {
+		name string
+		form []string
+		body string
+	}{
+		{"notes", []string{"campi", "note", "note", "Nota nuova."}, "Nota nuova.\n\n" + jiraTestBlock},
+		{"a label added", []string{"campi", "etichette", "etichette", "jira-a", "aggiungi", "mia"}, "Nota mia.\n\n" + jiraTestBlock + "\nlabels: jira-a, mia"},
+		{"every label removed", []string{"campi", "etichette", "etichette", ""}, "Nota mia.\n\n" + jiraTestBlock + "\nlabels:"},
+		{"the full form unchanged but the notes", []string{"titolo", "Titolo J-1", "progetto", "demo", "priorita", "2", "sotto", "S-1", "etichette", "jira-a", "note", "Altro."}, "Altro.\n\n" + jiraTestBlock},
+	} {
+		f := newEditFixture(t)
+		it := f.server.snapshot().Items[6]
+		form := f.form(append([]string{"casa", MainHome, "id", "J-1", "versione", version(it)}, c.form...)...)
+		if w := f.post(savePath, form); w.Code != http.StatusSeeOther {
+			t.Fatalf("%s: code = %d: %s", c.name, w.Code, w.Body)
+		}
+		f.want(t, "BODY<"+c.body+">")
+	}
+}
+
+func TestInPlacePriorityCannotBeCleared(t *testing.T) {
+	page := newEditFixture(t).get(t, "/task/principale/T-1")
+	if strings.Contains(page, `aria-label="Priorità"><option value="">nessuna</option>`) {
+		t.Error("an item with a priority must not offer to clear it, which saving refuses")
 	}
 }

@@ -20,7 +20,23 @@ type Item struct {
 	HoldUntil  string
 	Links      []Link
 	Body       string
+	Cut        bool   // Body is an excerpt; KeyText holds its key lines whole
+	KeyText    string // key lines of a cut Body
 	Archived   bool
+}
+
+// keyBody is the text the plan's key lines are read from.
+func (it Item) keyBody() string {
+	if it.Cut {
+		return it.KeyText
+	}
+	return it.Body
+}
+
+// Labels are the item's labels, from its labels key line.
+func (it Item) Labels() []string {
+	k, _ := parseKeys(it.keyBody())
+	return k.Labels
 }
 
 // Link is a pr or report reference stored on an item.
