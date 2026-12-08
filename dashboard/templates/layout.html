@@ -26,6 +26,7 @@
 {{range .Warnings}}<div class="risk">⚠ {{.}}</div>{{end}}
 {{block "content" .}}{{end}}
 </main>
+{{if eq .Nav "board"}}<dialog id="modale" aria-label="Scheda del task"><div class="modale-barra"><a class="modale-pagina" href="">Apri come pagina</a><span class="sp"></span><button type="button" class="modale-chiudi" aria-label="Chiudi la scheda" autofocus>✕</button></div><div class="modale-corpo"></div></dialog>{{end}}
 </body>
 </html>
 

@@ -125,3 +125,11 @@ a.add{font-size:13px;white-space:nowrap}
  .two,.grid{grid-template-columns:minmax(0,1fr)}
  .cols{grid-auto-flow:row;grid-auto-columns:auto;grid-template-columns:minmax(0,1fr)}
 }
+
+/* Board card opened over the board. */
+.card[data-scheda]{cursor:pointer}
+.card[data-scheda]:hover{border-color:var(--line2)}
+dialog#modale{margin:auto;padding:0;width:min(1100px,calc(100vw - 24px));max-height:calc(100dvh - 24px);border:1px solid var(--line2);border-radius:14px;background:var(--bg);color:var(--fg);overflow:auto;overflow-wrap:anywhere}
+dialog#modale::backdrop{background:rgb(0 0 0 / .45)}
+.modale-barra{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:12px;padding:10px 16px;background:var(--card);border-bottom:1px solid var(--line)}
+.modale-corpo{padding:16px 24px 24px}

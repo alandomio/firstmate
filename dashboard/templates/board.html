@@ -8,7 +8,7 @@
 <section class="col" id="col-{{.Key}}">
 <h2>{{.Title}} · {{.Total}}</h2>
 {{range .Cards}}
-<article class="card">
+<article class="card" data-scheda="{{href .Home .ID}}">
 <div class="row"><b><a href="{{href .Home .ID}}">{{.ID}}</a></b>{{with .Priority}}<span class="tag {{tone .}}">{{priority .}}</span>{{end}}<span class="sp"></span>{{with .Repo}}<span class="tag">{{.}}</span>{{end}}</div>
 <div>{{.Title}}</div>
 {{if ne .Home "principale"}}<span class="tag">{{.Home}}</span>{{end}}

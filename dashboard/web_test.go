@@ -40,12 +40,14 @@ func fixtureSnapshot(now time.Time) *Snapshot {
 			closed, old,
 			item("SW-10", "queued", "task", "parent: SW-404"),
 			finished, item("SW-12", "done", "task", "parent: SW-11"),
+			item("SW-13", "in_flight", "ship", ""), item("SW-14", "in_flight", "ship", ""),
 		},
 		Runs: []Run{
 			{Home: MainHome, ID: "SW-3", State: "working", Kind: "ship", Harness: "claude", Model: "sonnet", Note: "working: prove in corso"},
 			{Home: MainHome, ID: "SW-6", State: "done", PR: "https://gitlab.com/example/demo/-/merge_requests/12"},
 			{Home: MainHome, ID: "pulizia", State: "working", Project: "demo", Note: "working: pulizia"},
 			{Home: MainHome, ID: "SW-2", State: "working", Note: "working: storia"},
+			{Home: MainHome, ID: "SW-14", State: "unknown", Detail: "backend target gone"},
 		},
 	}
 }
@@ -88,7 +90,7 @@ func getPage(t *testing.T, path string, want ...string) string {
 
 func TestBoardPage(t *testing.T) {
 	body := getPage(t, "/board",
-		"Serve te", "Pronti · 2", "In corso · 1", "In attesa di risposta · 1", "In revisione · 1", "Bloccati · 1", "Chiusi oggi · 1",
+		"Serve te", "Pronti · 2", "In corso · 1", "In attesa di risposta · 1", "In revisione · 1", "Bloccati · 1", "Da chiudere · 2", "Chiusi oggi · 1",
 		`href="/task/principale/SW-3"`, "prove in corso",
 		`href="https://gitlab.com/example/demo/-/merge_requests/12"`, "MR !12",
 		`href="https://gitlab.com/example/demo/-/merge_requests/12/pipelines"`,
@@ -99,6 +101,14 @@ func TestBoardPage(t *testing.T) {
 	}
 	if strings.Contains(body, "<form") {
 		t.Error("a read-only page has a form")
+	}
+	for _, want := range []string{`data-scheda="/task/principale/SW-3"`, `<dialog id="modale"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("board lacks %q: a card must open in the dialog", want)
+		}
+	}
+	if task := getPage(t, "/task/principale/SW-3", `class="scheda"`); strings.Contains(task, `<dialog`) {
+		t.Error("the dialog belongs to the board only")
 	}
 	if body := getPage(t, "/board?progetto=altro", "Pronti · 0"); strings.Contains(body, "/task/") {
 		t.Error("the project filter kept another project's card")
@@ -123,6 +133,7 @@ func TestPlanPage(t *testing.T) {
 func TestTaskPage(t *testing.T) {
 	body := getPage(t, "/task/principale/SW-3",
 		"SW-3 · Titolo SW-3", "Criteri", "T-1, T-2", "SW-2", "Titolo SW-1", "claude sonnet", "Blocca", "/task/principale/SW-4",
+		`action="/verifica"`, `name="esecuzione" value="principale"`, "Chiedi una verifica di questa esecuzione",
 		"&lt;script&gt;")
 	if strings.Contains(body, "<script>alert") {
 		t.Error("a backlog body reached the page unescaped")
@@ -206,6 +217,7 @@ func (f fixedLoader) Pipeline(context.Context, Home, string) (*Pipeline, error) 
 func (f fixedLoader) Answer(context.Context, *Snapshot, Ask, string) (bool, error) {
 	return true, nil
 }
+func (f fixedLoader) Verify(context.Context, *Snapshot, Verification, time.Time) error { return nil }
 func (f fixedLoader) WritePlan(context.Context, *Snapshot, Change) (string, error, error) {
 	return "", nil, errors.New("not in this test")
 }

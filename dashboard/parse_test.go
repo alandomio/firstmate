@@ -135,6 +135,8 @@ func TestBoardColumnsAndStrip(t *testing.T) {
 	want := map[string]string{
 		"SW-3": colActive, "SW-4": colBlocked, "SW-5": colWaiting, "SW-6": colReview,
 		"SW-7": colReady, "SW-8": colClosed, "SW-10": colReady,
+		// In flight in the backlog, but no worker on it: never "In corso".
+		"SW-13": colToClose, "SW-14": colToClose,
 	}
 	for id, col := range want {
 		if where[id] != col {
