@@ -100,9 +100,13 @@ func TestLoadFixtureHomes(t *testing.T) {
 	if old := items[MainHome+"/SW-9"]; !old.Archived || old.State != "done" || old.Closed != "2026-11-01" || old.Body != "parent: SW-2" {
 		t.Errorf("archived item = %+v", old)
 	}
-	// An archived body is read whole, since its page cannot read it again.
-	if old := items[MainHome+"/SW-10"]; !old.Archived || old.Cut || !strings.HasSuffix(old.Body, "> fine della descrizione\njira-sync: fine GOP-1") {
-		t.Errorf("a cut archived body must be read in full: %+v", old)
+	// A cut archived body stays an excerpt in the list, and its page reads it whole.
+	archived := items[MainHome+"/SW-10"]
+	if !archived.Archived || !archived.Cut || !strings.HasSuffix(archived.Body, "…") {
+		t.Errorf("a cut archived body must stay an excerpt in the list: %+v", archived)
+	}
+	if full, err := source.FullItem(context.Background(), snap, archived); err != nil || full.Cut || !strings.HasSuffix(full.Body, "> fine della descrizione\njira-sync: fine GOP-1") {
+		t.Errorf("an archived item's page must read its whole body: %+v %v", full, err)
 	}
 	if got := items[MainHome+"/SW-8"].Title; got != "Chiuso oggi" {
 		t.Errorf("a completion link must not stay in the title: %q", got)

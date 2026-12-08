@@ -264,23 +264,11 @@ func (s *Source) archive(ctx context.Context, h Home) ([]Item, error) {
 	if ok && kept.version == version {
 		return kept.items, nil
 	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	tmp, err := os.MkdirTemp("", "fm-dashboard-")
+	tmp, env, err := archiveCopy(h.Path)
 	if err != nil {
 		return nil, err
 	}
 	defer os.RemoveAll(tmp)
-	data := filepath.Join(tmp, "data")
-	if err := os.Mkdir(data, 0o700); err != nil {
-		return nil, err
-	}
-	if err := os.WriteFile(filepath.Join(data, "backlog.md"), archiveHeading.ReplaceAll(raw, []byte("## Done")), 0o600); err != nil {
-		return nil, err
-	}
-	env := append(homeEnv(h.Path), "FM_DATA_OVERRIDE="+data, "TASKS_AXI_BACKEND=markdown")
 	wrapper := filepath.Join(s.Root, "bin", "fm-tasks-axi.sh")
 	items, err := s.read(ctx, h.Name, true, archiveFields, reader{cacheKey: func(map[string]string) string { return "" }, call: func(ctx context.Context, args ...string) (string, error) {
 		return readBacklog(ctx, tmp, env, wrapper, args...)
@@ -296,6 +284,29 @@ func (s *Source) archive(ctx context.Context, h Home) ([]Item, error) {
 	return items, err
 }
 
+// archiveCopy writes the home's archive, its section headings renamed, as the
+// backlog of a temporary directory, and returns that directory and the
+// environment that reads it through bin/fm-tasks-axi.sh.
+func archiveCopy(home string) (string, []string, error) {
+	raw, err := os.ReadFile(filepath.Join(home, "data", "done-archive.md"))
+	if err != nil {
+		return "", nil, err
+	}
+	tmp, err := os.MkdirTemp("", "fm-dashboard-")
+	if err != nil {
+		return "", nil, err
+	}
+	data := filepath.Join(tmp, "data")
+	if err := os.Mkdir(data, 0o700); err == nil {
+		err = os.WriteFile(filepath.Join(data, "backlog.md"), archiveHeading.ReplaceAll(raw, []byte("## Done")), 0o600)
+	}
+	if err != nil {
+		os.RemoveAll(tmp)
+		return "", nil, err
+	}
+	return tmp, append(homeEnv(home), "FM_DATA_OVERRIDE="+data, "TASKS_AXI_BACKEND=markdown"), nil
+}
+
 type archiveRead struct {
 	version string
 	items   []Item
@@ -305,8 +316,7 @@ type archiveRead struct {
 // lines, which may sit past the cut, come whole from one more list that
 // carries only the key lines of every body. A captain card is read in full,
 // because it shows its whole title and text; so is any cut body whose key
-// lines that list could not give, and every cut archived body, since the
-// archive read is kept until the file changes.
+// lines that list could not give.
 func (s *Source) read(ctx context.Context, home string, archived bool, fields string, r reader) ([]Item, error) {
 	out, err := r.call(ctx, "list", "--fields", fields)
 	if err != nil {
@@ -317,7 +327,7 @@ func (s *Source) read(ctx context.Context, home string, archived bool, fields st
 		return nil, err
 	}
 	var keys map[string]string
-	if !archived && slices.ContainsFunc(rows, func(row map[string]string) bool { return truncationHint.MatchString(row["body"]) }) {
+	if slices.ContainsFunc(rows, func(row map[string]string) bool { return truncationHint.MatchString(row["body"]) }) {
 		if keys, err = keyBodies(ctx, r); err != nil {
 			log.Printf("%s: key lines not listed, reading cut items one by one: %v", home, err)
 		}
@@ -330,7 +340,7 @@ func (s *Source) read(ctx context.Context, home string, archived bool, fields st
 		cutTitle := captain && truncationHint.MatchString(row["title"])
 		cutBody := truncationHint.MatchString(row["body"])
 		keyText, listed := keys[row["id"]]
-		if cutTitle || cutBody && (captain || archived || !listed) {
+		if cutTitle || cutBody && (captain || !listed) {
 			full, err := s.full(ctx, r, row)
 			if err != nil {
 				errs[i] = err
@@ -402,14 +412,24 @@ func (s *Source) full(ctx context.Context, r reader, row map[string]string) (map
 	return obj, nil
 }
 
-// FullItem returns the item with its untruncated title and body.
+// FullItem returns the item with its untruncated title and body. An archived
+// item is read again only when its body was cut, from a renamed archive copy.
 func (s *Source) FullItem(ctx context.Context, snap *Snapshot, it Item) (Item, error) {
 	for _, h := range snap.Homes {
-		if h.Name != it.Home || h.Remote != "" || it.Archived {
+		if h.Name != it.Home || h.Remote != "" || it.Archived && !it.Cut {
 			continue
 		}
+		dir, env := h.Path, homeEnv(h.Path)
+		if it.Archived {
+			tmp, archiveEnv, err := archiveCopy(h.Path)
+			if err != nil {
+				return it, err
+			}
+			defer os.RemoveAll(tmp)
+			dir, env = tmp, archiveEnv
+		}
 		wrapper := filepath.Join(s.Root, "bin", "fm-tasks-axi.sh")
-		out, err := readBacklog(ctx, h.Path, homeEnv(h.Path), wrapper, "show", it.ID, "--full")
+		out, err := readBacklog(ctx, dir, env, wrapper, "show", it.ID, "--full")
 		if err != nil {
 			return it, err
 		}

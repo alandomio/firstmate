@@ -34,7 +34,8 @@
 # list --body-keys giving their key lines whole, so the plan costs two reads
 # however long the backlog grows; only a captain card is read item by item, in
 # full. The done archive is read the same way from a renamed copy and kept
-# until the file changes. It also reads state/*.meta, state/*.status, the
+# until the file changes; an archived item cut short is read in full from such
+# a copy only when its task page opens. It also reads state/*.meta, state/*.status, the
 # open-decision fold of bin/fm-classify-lib.sh, bin/fm-crew-state.sh and `no-mistakes axi
 # status|rounds`, plus the local secondmate homes listed in
 # data/secondmates.md; remote ones are shown as not reachable. Serve te shows
