@@ -1,0 +1,225 @@
+#!/usr/bin/env bash
+# Behavior tests for bin/fm-jira-backlog.sh: a Jira export becomes backlog items
+# the dashboard plan reads, keyed on the Jira key, through the public commands.
+# Writes go through the real tasks-axi; the suite skips when it is absent.
+set -u
+
+# shellcheck source=tests/lib.sh disable=SC1091
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+SYNC="$ROOT/bin/fm-jira-backlog.sh"
+TMP_ROOT=$(fm_test_tmproot fm-jira-backlog)
+unset TASKS_AXI_FILE TASKS_AXI_BACKEND FM_HOME FM_ROOT_OVERRIDE FM_DATA_OVERRIDE \
+  FM_STATE_OVERRIDE FM_CONFIG_OVERRIDE FM_JIRA_BACKLOG_TASKS_AXI
+
+make_home() {  # <name>; prints the home
+  local home="$TMP_ROOT/$1"
+  mkdir -p "$home/data" "$home/config"
+  cat > "$home/config/jira-backlog.json" <<'JSON'
+{"projects": ["GOP", "SW"], "site": "https://example.atlassian.net", "repo_of": {"GOP": "GOPlanner"}, "hour": 0}
+JSON
+  cat > "$home/data/backlog.md" <<'MD'
+# Backlog
+
+## In flight
+- [ ] gop5-fix - GOP-5: fix in corso (repo: GOPlanner) (kind: ship) (since 2026-12-01)
+  Note locale in corso.
+
+## Queued
+- [ ] gop2-mappa - GOP-2: mappa nuova (repo: GOPlanner) (kind: ship) (since 2026-12-01)
+  Decisione del capitano: farla blu.
+- [ ] doppio - GOP-3 e GOP-4 insieme (since 2026-12-01)
+- [ ] locale - lavoro senza ticket (since 2026-12-01)
+
+## Done
+MD
+  printf '%s\n' "$home"
+}
+
+issue() {  # <key> <type> <category> <summary> [parent] [due] [description]
+  jq -cn --arg k "$1" --arg t "$2" --arg c "$3" --arg s "$4" --arg p "${5:-}" \
+    --arg d "${6:-}" --arg desc "${7:-}" '{key: $k, fields: {
+      summary: $s, issuetype: {name: $t}, project: {key: ($k | split("-")[0])},
+      status: {name: (if $c == "done" then "Completata" else "Da completare" end),
+               statusCategory: {key: $c}},
+      parent: (if $p == "" then null else {key: $p} end),
+      duedate: (if $d == "" then null else $d end), labels: ["web"],
+      description: (if $desc == "" then null else $desc end)}}'
+}
+
+export_dir() {  # <home> <stamp> <issue-json-lines...>; writes a complete export
+  local home=$1 stamp=$2 dir
+  shift 2
+  dir="$home/data/jira-backlog/exports/$stamp"
+  mkdir -p "$dir"
+  printf '%s\n' "$@" | jq -s '{issues: {nodes: .}}' > "$dir/page-1.json"
+  printf '{"total": %s}\n' "$#" > "$dir/manifest.json"
+}
+
+run() {  # <home> <args...>
+  local home=$1
+  shift
+  FM_HOME="$home" "$SYNC" "$@"
+}
+
+body_of() {  # <home> <id>
+  awk -v id="$2" '
+    /^- \[/ { line = $0; sub(/^- \[.\] /, "", line); split(line, f, " "); on = (f[1] == id); next }
+    /^## / { on = 0 }
+    on { sub(/^  /, ""); print }
+  ' "$1/data/backlog.md"
+}
+
+first_export() {  # <home>
+  export_dir "$1" 20261208-010000 \
+    "$(issue GOP-1 Epic indeterminate 'Epic mappe' '' 2026-12-20)" \
+    "$(issue GOP-2 Task new 'Mappa nuova' GOP-1 '' $'Fare la mappa.\nparent: falso\n\n## Criteri di accettazione\n- si vede')" \
+    "$(issue GOP-3 Task new 'Terzo' GOP-1)" \
+    "$(issue GOP-4 Task new 'Quarto')" \
+    "$(issue GOP-5 Task new 'In corso' GOP-1)" \
+    "$(issue SW-7 Task new 'Software sette' GOP-9)" \
+    "$(issue GOP-9 Epic 'done' 'Epic chiusa')"
+}
+
+test_first_import_creates_links_and_is_idempotent() {
+  local home out before body
+  home=$(make_home first)
+  first_export "$home"
+  before=$(cat "$home/data/backlog.md")
+  out=$(run "$home" plan) || fail "plan failed: $out"
+  assert_contains "$out" 'counts: epics=2 stories=0 tasks=3 merged=2' 'plan counts'
+  assert_contains "$out" 'merge GOP-2 into gop2-mappa' 'single citing item not linked'
+  assert_contains "$out" 'ambiguous item doppio: cites more than one key' 'multi-key item not listed'
+  assert_equals "$before" "$(cat "$home/data/backlog.md")" 'plan wrote the backlog'
+
+  out=$(run "$home" apply) || fail "apply failed: $out"
+  assert_grep '- [ ] GOP-1 - Epic mappe (repo: GOPlanner) (kind: epic)' "$home/data/backlog.md" 'epic not created'
+  assert_grep '- [ ] SW-7 - Software sette (kind: task)' "$home/data/backlog.md" 'SW task not created without repo'
+  assert_grep '- [x] GOP-9 - Epic chiusa' "$home/data/backlog.md" 'closed parent epic not added as done'
+  assert_no_grep 'GOP-2 - Mappa nuova' "$home/data/backlog.md" 'linked ticket duplicated'
+  body=$(body_of "$home" gop2-mappa)
+  assert_contains "$body" 'Decisione del capitano: farla blu.' 'local notes lost'
+  assert_contains "$body" 'jira-sync: GOP-2 · Task · Da completare · https://example.atlassian.net/browse/GOP-2' 'block header'
+  assert_contains "$body" $'parent: GOP-1\n' 'parent line missing'
+  assert_contains "$body" '> parent: falso' 'description key line not neutralised'
+  assert_contains "$body" '> - si vede' 'acceptance criteria missing'
+  assert_contains "$(body_of "$home" gop5-fix)" 'jira-sync: fine GOP-5' 'in-flight item not linked'
+  assert_contains "$(body_of "$home" GOP-1)" $'target: 2026-12-20\ncommitment: data di scadenza su Jira' 'target missing'
+  assert_contains "$(body_of "$home" GOP-3)" 'parent: GOP-1' 'created task without parent'
+  assert_present "$home/data/jira-backlog/backups" 'live apply kept no backup'
+
+  before=$(cat "$home/data/backlog.md")
+  out=$(run "$home" apply) || fail "second apply failed: $out"
+  assert_contains "$out" 'counts: epics=0 stories=0 tasks=0 merged=0 updated=0 closed=0' 'second apply not idempotent'
+  assert_equals "$before" "$(cat "$home/data/backlog.md")" 'second apply rewrote the backlog'
+  pass 'first import creates, links, keeps notes, and a rerun changes nothing'
+}
+
+test_changes_close_and_report_without_touching_local_state() {
+  local home out
+  home=$(make_home change)
+  first_export "$home"
+  run "$home" apply >/dev/null || fail 'first apply failed'
+  export_dir "$home" 20261209-010000 \
+    "$(issue GOP-1 Epic indeterminate 'Epic mappe rinominata' '' 2026-12-24)" \
+    "$(issue GOP-2 Task 'done' 'Mappa nuova' GOP-1)" \
+    "$(issue GOP-3 Task 'done' 'Terzo' GOP-1)" \
+    "$(issue GOP-4 Task new 'Quarto')" \
+    "$(issue GOP-5 Task 'done' 'In corso' GOP-1)" \
+    "$(issue SW-7 Task new 'Software sette' GOP-9)" \
+    "$(issue GOP-9 Epic 'done' 'Epic chiusa')"
+  out=$(run "$home" apply) || fail "apply failed: $out"
+  assert_grep '- [ ] GOP-1 - Epic mappe rinominata' "$home/data/backlog.md" 'key item title not updated'
+  assert_contains "$(body_of "$home" GOP-1)" 'target: 2026-12-24' 'target not updated'
+  assert_grep '- [x] GOP-3 - Terzo' "$home/data/backlog.md" 'closed ticket not closed'
+  assert_grep '- [x] gop2-mappa' "$home/data/backlog.md" 'closed linked queued item not closed'
+  assert_grep '- [ ] gop5-fix' "$home/data/backlog.md" 'in-flight item was closed'
+  assert_contains "$out" 'attention gop5-fix: GOP-5 chiuso su Jira ma in corso qui' 'in-flight closure not reported'
+  assert_contains "$(body_of "$home" gop5-fix)" 'Note locale in corso.' 'in-flight notes lost'
+  assert_contains "$(cat "$home/data/jira-backlog/state.json")" 'da guardare: gop5-fix' 'summary lacks attention'
+
+  export_dir "$home" 20261210-010000 \
+    "$(issue GOP-1 Epic indeterminate 'Epic mappe rinominata' '' 2026-12-24)" \
+    "$(issue GOP-3 Task new 'Terzo' GOP-1)" \
+    "$(issue GOP-4 Task new 'Quarto')" \
+    "$(issue GOP-5 Task 'done' 'In corso' GOP-1)" \
+    "$(issue SW-7 Task new 'Software sette' GOP-9)" \
+    "$(issue GOP-9 Epic 'done' 'Epic chiusa')"
+  out=$(run "$home" apply) || fail "apply failed: $out"
+  assert_grep '- [ ] GOP-3 - Terzo' "$home/data/backlog.md" 'reopened ticket not reopened'
+  assert_not_contains "$(cat "$home/data/jira-backlog/state.json")" 'da guardare: gop5-fix' 'attention repeated'
+  pass 'Jira changes update, close, reopen, and report busy local items'
+}
+
+test_bad_exports_and_failed_writes_write_nothing() {
+  local home before out dir fake
+  home=$(make_home refuse)
+  before=$(cat "$home/data/backlog.md")
+  dir="$home/data/jira-backlog/exports/20261208-010000"
+  mkdir -p "$dir"
+  issue GOP-4 Task new 'Quarto' | jq -s '{issues: {nodes: .}}' > "$dir/page-1.json"
+  printf '{"total": 2}\n' > "$dir/manifest.json"
+  out=$(run "$home" apply 2>&1) && fail 'incomplete export applied'
+  assert_contains "$out" 'is incomplete: 1 distinct issues' 'incomplete export not named'
+  assert_equals "$before" "$(cat "$home/data/backlog.md")" 'incomplete export wrote'
+
+  first_export "$home"
+  fake="$TMP_ROOT/fake-tasks-axi"
+  # shellcheck disable=SC2016 # the stand-in's own text, expanded when it runs
+  printf '#!/usr/bin/env bash\ncase "$1" in update) echo "boom" >&2; exit 1;; esac\nexec tasks-axi "$@"\n' > "$fake"
+  chmod +x "$fake"
+  out=$(FM_JIRA_BACKLOG_TASKS_AXI="$fake" run "$home" apply 2>&1) && fail 'failing tasks-axi applied'
+  assert_contains "$out" 'failed: boom' 'tasks-axi failure not named'
+  assert_equals "$before" "$(cat "$home/data/backlog.md")" 'a failed run half-wrote the backlog'
+
+  # shellcheck disable=SC2016 # the stand-in's own text, expanded when it runs
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "- [ ] intruso - scritto durante (since 2026-12-01)" >> "%s"\nexec tasks-axi "$@"\n' \
+    "$home/data/backlog.md" > "$fake"
+  out=$(FM_JIRA_BACKLOG_TASKS_AXI="$fake" run "$home" apply 2>&1) && fail 'concurrent change overwritten'
+  assert_contains "$out" 'the backlog changed twice' 'concurrent change not refused'
+  assert_no_grep 'Epic mappe' "$home/data/backlog.md" 'a refused run replaced the backlog'
+  pass 'an incomplete export, a tasks-axi failure, or a concurrent edit writes nothing'
+}
+
+wait_idle() {  # <home>
+  for _ in $(seq 1 100); do
+    jq -e '.running == null' "$1/data/jira-backlog/state.json" >/dev/null 2>&1 && return 0
+    sleep 0.2
+  done
+  fail 'background apply never finished'
+}
+
+test_check_asks_daily_applies_in_background_and_reports() {
+  local home out
+  home=$(make_home check)
+  out=$(run "$home" check)
+  assert_contains "$out" 'jira-backlog: allineamento notturno dovuto' 'export not asked'
+  assert_equals '' "$(run "$home" check)" 'export asked twice the same day'
+  first_export "$home"
+  assert_equals '' "$(run "$home" check)" 'launching the apply printed something'
+  wait_idle "$home"
+  out=$(run "$home" check)
+  assert_contains "$out" 'jira-backlog: 5 nuovi, 2 collegati, 1 chiusi' 'summary line'
+  assert_equals '' "$(run "$home" check)" 'summary repeated'
+
+  export_dir "$home" 20261209-010000 "$(issue GOP-4 Task new 'Quarto')"
+  printf '{"total": 3}\n' > "$home/data/jira-backlog/exports/20261209-010000/manifest.json"
+  run "$home" check >/dev/null
+  wait_idle "$home"
+  out=$(run "$home" check)
+  assert_contains "$out" 'jira-backlog: allineamento fallito, backlog non toccato' 'failure silent'
+  assert_equals '' "$(run "$home" check)" 'failure repeated within a day'
+
+  rm "$home/config/jira-backlog.json"
+  assert_equals '' "$(run "$home" check)" 'a home without the config printed something'
+  pass 'check asks once a day, applies new exports in the background, and reports once'
+}
+
+if command -v tasks-axi >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+  test_first_import_creates_links_and_is_idempotent
+  test_changes_close_and_report_without_touching_local_state
+  test_bad_exports_and_failed_writes_write_nothing
+  test_check_asks_daily_applies_in_background_and_reports
+else
+  echo "skip: tasks-axi or jq not found; Jira backlog sync cases not run"
+fi
