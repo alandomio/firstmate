@@ -40,14 +40,14 @@ MD
   printf '%s\n' "$home"
 }
 
-issue() {  # <key> <type> <category> <summary> [parent] [due] [description]
+issue() {  # <key> <type> <category> <summary> [parent] [due] [description] [labels-json]
   jq -cn --arg k "$1" --arg t "$2" --arg c "$3" --arg s "$4" --arg p "${5:-}" \
-    --arg d "${6:-}" --arg desc "${7:-}" '{key: $k, fields: {
+    --arg d "${6:-}" --arg desc "${7:-}" --argjson l "${8:-[\"web\"]}" '{key: $k, fields: {
       summary: $s, issuetype: {name: $t}, project: {key: ($k | split("-")[0])},
       status: {name: (if $c == "done" then "Completata" else "Da completare" end),
                statusCategory: {key: $c}},
       parent: (if $p == "" then null else {key: $p} end),
-      duedate: (if $d == "" then null else $d end), labels: ["web"],
+      duedate: (if $d == "" then null else $d end), labels: $l,
       description: (if $desc == "" then null else $desc end)}}'
 }
 
@@ -72,6 +72,26 @@ body_of() {  # <home> <id>
     /^## / { on = 0 }
     on { sub(/^  /, ""); print }
   ' "$1/data/backlog.md"
+}
+
+effective() {  # <home> <id> <key>; the value of the last <key> line, as readers take it
+  body_of "$1" "$2" | sed -n "s/^$3: //p" | tail -n 1
+}
+
+dashboard_edit() {  # <home> <id> <key line...>; writes the body as a dashboard edit does:
+  # the effective parent, target, commitment, and labels lines leave their place
+  # (inside the block) and the edited set is appended after the rest of the body
+  local home=$1 id=$2 file
+  shift 2
+  file="$TMP_ROOT/edit-$id.md"
+  { body_of "$home" "$id" | awk '
+      { line[NR] = $0 }
+      /^(parent|target|commitment|labels):/ { split($0, f, ":"); last[f[1]] = NR }
+      END { for (k in last) drop[last[k]] = 1
+            for (i = 1; i <= NR; i++) if (!(i in drop)) print line[i] }'
+    printf '%s\n' "$@"; } > "$file"
+  tasks-axi update "$id" --body-file "$file" --file "$home/data/backlog.md" >/dev/null \
+    || fail "dashboard edit of $id failed"
 }
 
 first_export() {  # <home>
@@ -179,6 +199,152 @@ test_changes_close_and_report_without_touching_local_state() {
   pass 'Jira changes update, close, reopen only what Jira reopened, and report busy local items'
 }
 
+test_dashboard_edits_survive_and_unedited_fields_follow_jira() {
+  local home out body file
+  home=$(make_home dashboard)
+  first_export "$home"
+  run "$home" apply >/dev/null || fail 'first apply failed'
+
+  # Edits from the dashboard: labels on GOP-6 (its parent line moves out unchanged),
+  # target on GOP-1, the quoted Jira text of gop2-mappa, titles, and a priority.
+  dashboard_edit "$home" GOP-6 'parent: GOP-1' 'labels: web, urgente'
+  dashboard_edit "$home" GOP-1 'target: 2026-12-31' 'commitment: promessa a Sologas' 'labels: web'
+  file="$TMP_ROOT/gop2.md"
+  body_of "$home" gop2-mappa | sed 's/^> Fare la mappa\.$/> Fare la mappa blu./' > "$file"
+  tasks-axi update gop2-mappa --body-file "$file" --file "$home/data/backlog.md" >/dev/null \
+    || fail 'text edit failed'
+  tasks-axi update GOP-11 --title 'Esplorazione rivista' --file "$home/data/backlog.md" >/dev/null \
+    || fail 'title edit failed'
+  tasks-axi update GOP-6 --priority 1 --file "$home/data/backlog.md" >/dev/null \
+    || fail 'priority edit failed'
+
+  export_dir "$home" 20261209-010000 \
+    "$(issue GOP-1 Epic indeterminate 'Epic mappe rinominata' '' 2026-12-24)" \
+    "$(issue GOP-2 Task new 'Mappa nuova' GOP-1 '' 'Fare la mappa verde.' '["web", "mappe"]')" \
+    "$(issue GOP-5 Task new 'In corso' GOP-1)" \
+    "$(issue GOP-6 Task new 'Sesto' GOP-14 '' '' '["api"]')" \
+    "$(issue GOP-11 Task new 'Esplorare di più')" \
+    "$(issue GOP-14 Epic new 'Epic nuova')" \
+    "$(issue SW-7 Task new 'Software sette' GOP-9)" \
+    "$(issue GOP-9 Epic 'done' 'Epic chiusa')"
+  out=$(run "$home" apply) || fail "apply failed: $out"
+  assert_contains "$out" 'kept GOP-6 (GOP-6): labels edited here' 'kept labels not reported'
+  assert_contains "$out" 'kept GOP-1 (GOP-1): commitment,target edited here' 'edited target and commitment not reported'
+  assert_equals 'web, urgente' "$(effective "$home" GOP-6 labels)" 'dashboard labels reverted'
+  assert_equals 'GOP-14' "$(effective "$home" GOP-6 parent)" 'unedited parent did not follow Jira'
+  assert_grep '- [ ] GOP-6 - Sesto (repo: GOPlanner) (kind: task) (priority: 1)' "$home/data/backlog.md" 'dashboard priority lost'
+  assert_equals '2026-12-31' "$(effective "$home" GOP-1 target)" 'dashboard target reverted'
+  assert_equals 'promessa a Sologas' "$(effective "$home" GOP-1 commitment)" 'dashboard commitment reverted'
+  assert_grep '- [ ] GOP-1 - Epic mappe rinominata' "$home/data/backlog.md" 'unedited title did not follow Jira'
+  assert_grep '- [ ] GOP-11 - Esplorazione rivista' "$home/data/backlog.md" 'dashboard title reverted'
+  body=$(body_of "$home" gop2-mappa)
+  assert_contains "$body" '> Fare la mappa blu.' 'dashboard text edit reverted'
+  assert_not_contains "$body" 'verde' 'Jira text replaced the edited text'
+  assert_equals 'web, mappe' "$(effective "$home" gop2-mappa labels)" 'unedited labels did not follow Jira'
+  assert_contains "$body" 'jira-sync: fine GOP-2' 'block lost'
+  assert_grep '- [ ] GOP-14 - Epic nuova (repo: GOPlanner) (kind: epic)' "$home/data/backlog.md" 'new ticket not imported'
+
+  file=$(cat "$home/data/backlog.md")
+  out=$(run "$home" apply) || fail "rerun failed: $out"
+  assert_contains "$out" 'updated=0' 'rerun after keeping edits not idempotent'
+  assert_equals "$file" "$(cat "$home/data/backlog.md")" 'rerun rewrote the backlog'
+
+  # A home synced before the record existed: the block stands for what was written.
+  rm "$home/data/jira-backlog/synced.json"
+  dashboard_edit "$home" GOP-14 'labels: web, roadmap'
+  out=$(run "$home" apply) || fail "apply without a record failed: $out"
+  assert_equals 'web, roadmap' "$(effective "$home" GOP-14 labels)" 'edit made before the record reverted'
+  assert_equals 'web, urgente' "$(effective "$home" GOP-6 labels)" 'kept labels lost without a record'
+
+  printf '{' > "$home/data/jira-backlog/synced.json"
+  out=$(run "$home" apply 2>&1) && fail 'an unreadable record was accepted'
+  assert_contains "$out" 'synced.json is unreadable' 'unreadable record not named'
+  pass 'dashboard edits survive the sync, unedited fields follow Jira, new tickets arrive'
+}
+
+test_commitment_alone_survives_and_moved_lines_follow_jira() {
+  local home out file
+  home=$(make_home moved)
+  first_export "$home"
+  run "$home" apply >/dev/null || fail 'first apply failed'
+
+  # The dashboard saves GOP-1 with only the commitment changed and GOP-6 with
+  # nothing changed: both move their key lines out of the block as they were.
+  dashboard_edit "$home" GOP-1 'target: 2026-12-20' 'commitment: promessa al cliente' 'labels: web'
+  dashboard_edit "$home" GOP-6 'parent: GOP-1' 'labels: web'
+  first_export "$home"
+  mv "$home/data/jira-backlog/exports/20261208-010000" "$home/data/jira-backlog/exports/20261209-010000"
+  out=$(run "$home" apply) || fail "apply failed: $out"
+  assert_contains "$out" 'kept GOP-1 (GOP-1): commitment edited here' 'edited commitment not reported'
+  assert_not_contains "$out" 'kept GOP-6' 'lines moved out unchanged counted as edited'
+  assert_equals 'promessa al cliente' "$(effective "$home" GOP-1 commitment)" 'dashboard commitment reverted'
+  assert_equals '2026-12-20' "$(effective "$home" GOP-1 target)" 'unedited target lost'
+  assert_equals '1' "$(body_of "$home" GOP-6 | grep -c '^parent:')" 'moved-out parent line left as a duplicate'
+  assert_equals '1' "$(body_of "$home" GOP-1 | grep -c '^target:')" 'moved-out target line left as a duplicate'
+
+  # Jira then clears the parent and the due date: the moved lines follow it.
+  export_dir "$home" 20261210-010000 \
+    "$(issue GOP-1 Epic indeterminate 'Epic mappe')" \
+    "$(issue GOP-6 Task new 'Sesto')"
+  out=$(run "$home" apply) || fail "apply failed: $out"
+  assert_equals '' "$(effective "$home" GOP-6 parent)" 'parent cleared on Jira still set'
+  assert_equals '' "$(effective "$home" GOP-1 target)" 'target cleared on Jira still set'
+  assert_equals 'promessa al cliente' "$(effective "$home" GOP-1 commitment)" 'edited commitment lost'
+  file=$(cat "$home/data/backlog.md")
+  export_dir "$home" 20261211-010000 \
+    "$(issue GOP-1 Epic indeterminate 'Epic mappe')" \
+    "$(issue GOP-6 Task new 'Sesto')"
+  out=$(run "$home" apply) || fail "rerun failed: $out"
+  assert_not_contains "$out" 'kept GOP-6' 'a parent Jira cleared pinned as edited here'
+  assert_contains "$out" 'kept GOP-1 (GOP-1): commitment edited here' 'only the commitment is edited here'
+  assert_equals "$file" "$(cat "$home/data/backlog.md")" 'rerun rewrote the backlog'
+  pass 'a commitment edited alone survives and lines a save moved out unchanged follow Jira'
+}
+
+test_first_run_without_record_keeps_every_field_that_differs() {
+  local home out file
+  home=$(make_home norecord)
+  first_export "$home"
+  run "$home" apply >/dev/null || fail 'first apply failed'
+
+  # Before any record: the labels of GOP-6 are edited inside the block, and a
+  # dashboard save of GOP-1 moves its target out of the block unchanged.
+  file="$TMP_ROOT/gop6-norecord.md"
+  body_of "$home" GOP-6 | sed 's/^labels: web$/labels: web, urgente/' > "$file"
+  tasks-axi update GOP-6 --body-file "$file" --file "$home/data/backlog.md" >/dev/null \
+    || fail 'labels edit inside the block failed'
+  dashboard_edit "$home" GOP-1 'target: 2026-12-20' 'commitment: data di scadenza su Jira' 'labels: web'
+  rm "$home/data/jira-backlog/synced.json"
+
+  # Jira moves the due date of GOP-1; nothing else changes on Jira.
+  first_export "$home"
+  mv "$home/data/jira-backlog/exports/20261208-010000" "$home/data/jira-backlog/exports/20261209-010000"
+  sed -i 's/"2026-12-20"/"2027-01-05"/' "$home/data/jira-backlog/exports/20261209-010000/page-1.json"
+  out=$(run "$home" apply) || fail "apply without a record failed: $out"
+  assert_contains "$out" 'kept GOP-6 (GOP-6): labels edited here' 'edit inside the block not listed'
+  assert_equals 'web, urgente' "$(effective "$home" GOP-6 labels)" 'edit inside the block reverted'
+  assert_contains "$out" 'kept GOP-1 (GOP-1): target edited here' 'moved-out target not listed'
+  assert_equals '2026-12-20' "$(effective "$home" GOP-1 target)" 'moved-out target not kept'
+  assert_not_contains "$out" 'kept GOP-3' 'a field equal to Jira listed as kept'
+  [ -f "$home/data/jira-backlog/synced.json" ] || fail 'record not written'
+
+  # From the next run the record applies: still kept, and followed again once Jira matches.
+  out=$(run "$home" plan) || fail "plan failed: $out"
+  assert_contains "$out" 'kept GOP-6 (GOP-6): labels edited here' 'kept labels lost on the next run'
+  export_dir "$home" 20261210-010000 \
+    "$(issue GOP-1 Epic indeterminate 'Epic mappe' '' 2026-12-20)" \
+    "$(issue GOP-6 Task new 'Sesto' GOP-1 '' '' '["web", "urgente"]')"
+  run "$home" apply >/dev/null || fail 'apply with Jira matching failed'
+  export_dir "$home" 20261211-010000 \
+    "$(issue GOP-1 Epic indeterminate 'Epic mappe' '' 2027-02-01)" \
+    "$(issue GOP-6 Task new 'Sesto' GOP-1 '' '' '["api"]')"
+  out=$(run "$home" apply) || fail "apply after Jira matched failed: $out"
+  assert_not_contains "$out" 'kept' 'a field Jira caught up with stayed pinned'
+  assert_equals '2027-02-01' "$(effective "$home" GOP-1 target)" 'target did not follow Jira again'
+  assert_equals 'api' "$(effective "$home" GOP-6 labels)" 'labels did not follow Jira again'
+  pass 'with no record, every field that differs from Jira is kept and listed once'
+}
+
 test_config_and_export_window() {
   local home out
   home=$(make_home config)
@@ -276,6 +442,9 @@ if command -v tasks-axi >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
   test_first_import_creates_links_and_is_idempotent
   test_changes_close_and_report_without_touching_local_state
   test_bad_exports_and_failed_writes_write_nothing
+  test_dashboard_edits_survive_and_unedited_fields_follow_jira
+  test_commitment_alone_survives_and_moved_lines_follow_jira
+  test_first_run_without_record_keeps_every_field_that_differs
   test_config_and_export_window
   test_check_asks_daily_applies_in_background_and_reports
 else
