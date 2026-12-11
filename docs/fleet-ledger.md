@@ -20,7 +20,7 @@ Every record carries these members:
 | ------- | --------------------------------------------------------- |
 | `v`     | Record format version, currently `1`                      |
 | `ts`    | Unix time in seconds when the record was written          |
-| `event` | One of the five event names below                         |
+| `event` | One of the six event names below                         |
 | `task`  | The firstmate task id the record is about                 |
 
 Readers must ignore members and events they do not recognize, so later versions can add them without breaking existing readers.
@@ -33,7 +33,7 @@ Readers must ignore members and events they do not recognize, so later versions 
 | `task.status`      | `state`, `key`, `text`                         | A complete, nonblank line in the task's status log is captured. |
 | `task.pr_ready`    | `pr`                                           | Firstmate records the task's PR as ready for review. |
 | `task.merged`      | `via` (`"pr"` or `"local"`), plus `pr` when `via` is `"pr"` | The task's PR merge is recorded, or its local-only branch landed. |
-| `task.summary`     | the summary-row members below                  | Teardown closes a ship or scout, just before its worktree is returned; `bin/fm-fleet-metrics.sh backfill` writes the same row for tasks that closed earlier. |
+| `task.summary`     | the summary-row members below                  | Teardown closes a ship or scout, just before its worktree is returned; `bin/fm-fleet-metrics.sh backfill` writes a reduced row for tasks in the done archive that closed earlier. |
 | `task.cleaned_up`  | none                                           | The task's worker and local copy were removed. |
 
 `task.dispatched` members: `kind` is `ship`, `scout`, or `secondmate`; `project` is the project directory name, or `null` for a remote second mate; `harness` names the agent tool; `model` is the requested model, or `null` for the tool's default.
@@ -67,10 +67,10 @@ A source that is missing for a task is recorded as `null`, never guessed.
 | `ticket` | The task id when it has the shape `ABC-123`, else `null` |
 | `project`, `mode`, `kind` | Project directory name, delivery mode, and `ship` or `scout` |
 | `harness`, `model`, `effort` | As recorded in the task's metadata |
-| `tokens` | `input`, `output`, `cache_read`, `cache_write`, `model`, `source`; from the Claude transcripts of the task's worktree after its launch (one usage per message id) or the Codex session whose working directory is that worktree; `null` for other harnesses |
+| `tokens` | `input`, `output`, `cache_read`, `cache_write`, `model`, `source`; from the Claude transcripts of the task's worktree after its first launch (one usage per message id) or the Codex session whose working directory is that worktree; `null` for other harnesses |
 | `cost_usd_est` | Estimated dollars, only when `config/fleet-metrics-prices.json` prices `tokens.model` (`{"<model>": {"input": n, "output": n, "cache_read": n, "cache_write": n}}`, dollars per million tokens); there is no built-in price table |
-| `nm_rounds` | From the no-mistakes database: `review_rounds`, `fix_rounds`, `reasons` (the steps whose fix rounds had findings, with their round counts), `ci_wait_s`, and the run's `base_sha` and `head_sha` |
-| `work_s`, `captain_wait_s`, `ci_wait_s` | Seconds from launch to the last `done` or `failed` status line, minus the time between `needs-decision` and `resolved` lines; the captain wait itself; the no-mistakes CI step |
+| `nm_rounds` | From the no-mistakes database: `review_rounds` (rounds of the review step), `fix_rounds` (rounds of every step not triggered as `initial`), `reasons` (per step, the rounds that reported findings and how many findings they reported), `ci_wait_s`, and the run's `base_sha` and `head_sha` |
+| `work_s`, `captain_wait_s`, `ci_wait_s` | Seconds from the first launch (the task's `task.dispatched` record, else its current launch) to the last `done` or `failed` status line, minus the time between `needs-decision` and `resolved` lines; the captain wait itself; the no-mistakes CI step |
 | `lines` | `files`, `added`, `deleted`, `migrations` (changed paths with a migration directory or name), and `areas` (top-level directories), from the run's own base and head, else the merge base with the base branch |
 | `complexity` | `estimated` and `type` from firstmate's dispatch estimate, `actual` from changed lines, and `error`, actual minus estimated (negative means overestimated) |
 | `pr`, `outcome` | The recorded PR URL, and the task's last terminal status word |
@@ -78,6 +78,7 @@ A source that is missing for a task is recorded as `null`, never guessed.
 
 Firstmate writes the dispatch estimate with `bin/fm-spawn.sh --complexity <S|M|L|XL>:<type>`, where `type` is `fix`, `feature`, `UI`, `infrastructure`, `API`, or `migration`; it is recorded as `complexity=` in the task metadata and a relaunch keeps it.
 The objective class is `S` up to 50 changed lines (added plus deleted), `M` up to 300, `L` up to 1000, and `XL` above that.
+`backfill` reads only `data/done-archive.md` and skips any task with a row already or whose `state/<task>.meta` still exists, since that task is live and teardown writes its row.
 Rows backfilled from the done archive carry only project, kind, and outcome, and `"backfilled": "archive"`.
 
 ## Limits

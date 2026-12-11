@@ -9,16 +9,19 @@
 #   fm-fleet-metrics.sh record <task>           gather and append the row
 #   fm-fleet-metrics.sh show [--json] [--task <id>]
 #                                               print the latest row per task
-#   fm-fleet-metrics.sh backfill                rows for tasks with no row yet
+#   fm-fleet-metrics.sh backfill                rows for archived tasks with no row yet
 #   fm-fleet-metrics.sh check-complexity <S|M|L|XL>:<type>
 #
 # record is called by bin/fm-teardown.sh just before the task's worktree is
 # returned, because the changed-line data is read from that worktree. While
 # config/fleet-ledger is absent it does nothing. It never fails the caller.
 # The write goes through bin/fm-fleet-ledger.sh, which owns the lock and format.
+# backfill reads only data/done-archive.md: a task whose state/<task>.meta still
+# exists is live and gets its row from teardown, so backfill skips it.
 #
 # Sources (each missing source is recorded as null, never guessed):
 #   state/<task>.meta and .status   harness, model, effort, mode, times, outcome
+#   the ledger's task.dispatched    first launch, kept across relaunches
 #   Claude transcripts              ~/.claude/projects/<worktree>/*.jsonl usage
 #   Codex sessions                  ~/.codex/sessions/**/*.jsonl token_count
 #   no-mistakes database            state.sqlite runs, step_rounds, step_results
@@ -66,13 +69,19 @@ meta_get() { # <file> <key>
   grep -m1 "^$2=" "$1" 2>/dev/null | cut -d= -f2-
 }
 
-# Epoch of the launch from spawn_gen (s<epoch>.<nanos>.<pid>), empty when unknown.
-spawn_epoch() {
-  local g
-  g=$(meta_get "$1" spawn_gen)
+# Epoch of the first launch, empty when unknown. spawn_gen (s<epoch>.<...>) is
+# rewritten by every relaunch, while task.dispatched is written by fresh spawns
+# only, so the earlier of the two is the task's first launch.
+start_epoch() { # <task> <meta>
+  local g d
+  g=$(meta_get "$2" spawn_gen)
   g=${g#s}
   g=${g%%.*}
-  case "$g" in ''|*[!0-9]*) return 0 ;; esac
+  case "$g" in *[!0-9]*) g= ;; esac
+  d=
+  [ ! -f "$LEDGER" ] || d=$(jq -r --arg t "$1" 'select(.event == "task.dispatched" and .task == $t) | .ts' "$LEDGER" 2>/dev/null | tail -n1)
+  case "$d" in *[!0-9]*) d= ;; esac
+  if [ -n "$d" ] && { [ -z "$g" ] || [ "$d" -lt "$g" ]; }; then g=$d; fi
   printf '%s' "$g"
 }
 
@@ -111,7 +120,7 @@ status_times() {
 
 claude_tokens() { # <worktree> <start-epoch>: JSON object or null
   local wt=$1 start=$2 dir key
-  key=$(printf '%s' "$wt" | sed 's|[/.]|-|g')
+  key=$(printf '%s' "$wt" | sed 's/[^A-Za-z0-9]/-/g')
   dir="$CLAUDE_PROJECTS/$key"
   [ -d "$dir" ] || { echo null; return 0; }
   # One usage per message id (the transcript repeats an id per content block).
@@ -151,16 +160,16 @@ nm_rounds() { # <branch> <start-epoch>: JSON object (with ci_wait_s) or null
   case "$branch" in ''|*[!A-Za-z0-9._/-]*) echo null; return 0 ;; esac
   run=$(sqlite3 -readonly "$NM_DB" "select id from runs where branch='$branch' and created_at >= ${start:-0} order by created_at desc limit 1" 2>/dev/null) || { echo null; return 0; }
   [ -n "$run" ] || { echo null; return 0; }
-  q="select sr.step_name, r.trigger_type, coalesce(json_array_length(r.findings_json),0) from step_rounds r join step_results sr on sr.id = r.step_result_id where sr.run_id='$run' order by sr.step_order, r.round"
+  q="select sr.step_name, r.trigger_type, coalesce(json_array_length(r.findings_json,'$.findings'),0) from step_rounds r join step_results sr on sr.id = r.step_result_id where sr.run_id='$run' order by sr.step_order, r.round"
   shas=$(sqlite3 -readonly -separator ' ' "$NM_DB" "select base_sha, head_sha from runs where id='$run'" 2>/dev/null)
   ci=$(sqlite3 -readonly "$NM_DB" "select coalesce(sum(duration_ms),0)/1000 from step_results where run_id='$run' and step_name='ci'" 2>/dev/null)
   case "$ci" in ''|*[!0-9]*) ci=null ;; esac
   sqlite3 -readonly -separator $'\t' "$NM_DB" "$q" 2>/dev/null | jq -Rsc --arg run "$run" --argjson ci "$ci" --arg shas "$shas" '
     split("\n") | map(select(length > 0) | split("\t") | {step: .[0], trigger: .[1], findings: (.[2] | tonumber)}) as $r
     | { run: $run, ci_wait_s: $ci, base_sha: ($shas | split(" ")[0]), head_sha: ($shas | split(" ")[1]),
-        review_rounds: ($r | map(select(.trigger == "initial")) | length),
+        review_rounds: ($r | map(select(.step == "review")) | length),
         fix_rounds: ($r | map(select(.trigger != "initial")) | length),
-        reasons: ($r | map(select(.trigger != "initial" and .findings > 0) | .step) | group_by(.) | map({step: .[0], rounds: length})) }' 2>/dev/null \
+        reasons: ($r | map(select(.findings > 0)) | group_by(.step) | map({step: .[0].step, rounds: length, findings: (map(.findings) | add)})) }' 2>/dev/null \
     || echo null
 }
 
@@ -195,15 +204,15 @@ price_cost() { # <tokens-json> <model>: estimated USD or null
       ((($t.input * ($x.input // 0)) + ($t.output * ($x.output // 0)) + ($t.cache_read * ($x.cache_read // 0)) + ($t.cache_write * ($x.cache_write // 0))) / 1000000) end' 2>/dev/null || echo null
 }
 
-build_row() { # <task> [worktree-live: 1|0]; prints the JSON members for task.summary
-  local task=$1 live=${2:-1} meta="$STATE/$1.meta" status="$STATE/$1.status"
+build_row() { # <task>; prints the JSON members for task.summary
+  local task=$1 meta="$STATE/$1.meta" status="$STATE/$1.status"
   local project harness model effort mode kind branch base wt start complexity est_class est_type
   local work wait end outcome_state tokens cost nm lines out_class actual err pr ticket
   project=$(meta_get "$meta" project); project=${project##*/}
   harness=$(meta_get "$meta" harness); model=$(meta_get "$meta" model); effort=$(meta_get "$meta" effort)
   mode=$(meta_get "$meta" mode); kind=$(meta_get "$meta" kind); branch=$(meta_get "$meta" branch)
   base=$(meta_get "$meta" base_branch); [ -n "$base" ] || base=$(git -C "$(meta_get "$meta" project)" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||'); [ -n "$base" ] || base=main
-  wt=$(meta_get "$meta" worktree); start=$(spawn_epoch "$meta")
+  wt=$(meta_get "$meta" worktree); start=$(start_epoch "$task" "$meta")
   complexity=$(meta_get "$meta" complexity); est_class=${complexity%%:*}; est_type=${complexity#*:}
   [ -n "$complexity" ] || { est_class=; est_type=; }
   read -r work wait end outcome_state < <(status_times "$status" "$start")
@@ -220,7 +229,7 @@ build_row() { # <task> [worktree-live: 1|0]; prints the JSON members for task.su
   [ -n "$nm" ] || nm=null
   CI_WAIT_S=$(printf '%s' "$nm" | jq -c '.ci_wait_s // null' 2>/dev/null)
   lines=null
-  if [ "$live" = 1 ] && [ "$kind" = ship ]; then
+  if [ "$kind" = ship ]; then
     lines=$(git_lines "$wt" "$base" "$(printf '%s' "$nm" | jq -r '.base_sha // empty' 2>/dev/null)" "$(printf '%s' "$nm" | jq -r '.head_sha // empty' 2>/dev/null)")
   fi
   [ -n "$lines" ] || lines=null
@@ -233,7 +242,7 @@ build_row() { # <task> [worktree-live: 1|0]; prints the JSON members for task.su
     fi
   fi
   ticket=null
-  case "$task" in [A-Z]*-[0-9]*) ticket=$(jq -nc --arg t "$task" '$t') ;; esac
+  [[ $task =~ ^[A-Z]+-[0-9]+$ ]] && ticket=$(jq -nc --arg t "$task" '$t')
   jq -nc \
     --argjson ticket "$ticket" --arg project "$project" --arg mode "$mode" --arg kind "$kind" \
     --arg harness "$harness" --arg model "$model" --arg effort "$effort" \
@@ -290,9 +299,9 @@ fi
 
 [ -e "$CONFIG/fleet-ledger" ] || exit 0
 
-emit() { # <task> <live> -> appends via the ledger writer
+emit() { # <task> -> appends via the ledger writer
   local row
-  row=$(build_row "$1" "$2") && [ -n "$row" ] || return 1
+  row=$(build_row "$1") && [ -n "$row" ] || return 1
   FM_HOME=$FM_HOME FM_STATE_OVERRIDE=$STATE FM_CONFIG_OVERRIDE=$CONFIG \
     "$SCRIPT_DIR/fm-fleet-ledger.sh" summary "$1" "$row"
 }
@@ -301,20 +310,11 @@ case "$cmd" in
   record)
     [ -f "$STATE/$2.meta" ] || exit 0
     [ "$(meta_get "$STATE/$2.meta" kind)" != secondmate ] || exit 0
-    emit "$2" 1 || { echo "fm-fleet-metrics: could not record the summary row for $2" >&2; exit 1; }
+    emit "$2" || { echo "fm-fleet-metrics: could not record the summary row for $2" >&2; exit 1; }
     ;;
   backfill)
     done_ids=$([ -f "$LEDGER" ] && jq -r 'select(.event == "task.summary") | .task' "$LEDGER" 2>/dev/null | sort -u || true)
     n=0
-    for m in "$STATE"/*.meta; do
-      [ -f "$m" ] || continue
-      id=${m##*/}; id=${id%.meta}
-      task_ok "$id" || continue
-      [ "$(meta_get "$m" kind)" != secondmate ] || continue
-      printf '%s\n' "$done_ids" | grep -qx "$id" && continue
-      [ -d "$(meta_get "$m" worktree)" ] && live=1 || live=0
-      emit "$id" "$live" && n=$((n + 1))
-    done
     # Archived tasks keep only what the archive line states: project, kind, outcome.
     arch="$DATA/done-archive.md"
     if [ -f "$arch" ]; then
