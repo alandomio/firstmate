@@ -6,7 +6,11 @@
 # the mechanics.
 #
 # Usage:
-#   fm-fleet-metrics.sh record <task>           gather and append the row
+#   fm-fleet-metrics.sh record <task> [--records-only]
+#                                               gather and append the row; with
+#                                               --records-only (the task's slot
+#                                               was reassigned) read nothing from
+#                                               its worktree
 #   fm-fleet-metrics.sh range <task> [<head>]   print "<base-sha> <head-sha>" of
 #                                               the task's work, for metrics_range=
 #   fm-fleet-metrics.sh check-complexity <S|M|L|XL>:<type>
@@ -15,7 +19,7 @@
 # returned, because the changed-line data is read from that worktree. While
 # config/fleet-ledger is absent it does nothing. It never fails the caller.
 # The write goes through bin/fm-fleet-ledger.sh, which owns the lock and format
-# and appends at most one row per task incarnation.
+# and appends at most one row per task launch (the row's launch member).
 # range is called when the ship reports ready (bin/fm-pr-check.sh), so a row
 # closed after the branch landed still measures the task's own range;
 # bin/fm-merge-local.sh records its exact landing range itself.
@@ -25,13 +29,14 @@
 #   the ledger's task.dispatched    first launch, kept across relaunches
 #   Claude transcripts              <claude root>/projects/<worktree>/*.jsonl usage
 #   Codex sessions                  ~/.codex/sessions/**/*.jsonl token_count
-#   no-mistakes database            state.sqlite repos, runs, step_rounds, step_results
+#   no-mistakes database            state.sqlite repos, runs, step_rounds, step_results,
+#                                   resolved like the pipeline (bin/fm-nm-run-lib.sh)
 #   the task's worktree             git numstat over the task's range
 # Cost is estimated only when config/fleet-metrics-prices.json prices every
 # model the usage was billed at; there is no built-in price table.
 #
 # Environment: FM_HOME, FM_STATE_OVERRIDE, FM_CONFIG_OVERRIDE as in bin/;
-# FM_NM_DB (default ~/.no-mistakes/state.sqlite), FM_CODEX_SESSIONS (default
+# NM_HOME as no-mistakes reads it; FM_CODEX_SESSIONS (default
 # ~/.codex/sessions); the Claude root is the task's account= pin, else
 # CLAUDE_CONFIG_DIR, else ~/.claude, as bin/fm-spawn.sh launches it.
 set -u
@@ -43,11 +48,10 @@ FM_HOME="${FM_HOME:-${FM_ROOT_OVERRIDE:-$FM_ROOT}}"
 STATE="${FM_STATE_OVERRIDE:-$FM_HOME/state}"
 CONFIG="${FM_CONFIG_OVERRIDE:-$FM_HOME/config}"
 LEDGER="$STATE/fleet-ledger.jsonl"
-NM_DB="${FM_NM_DB:-$HOME/.no-mistakes/state.sqlite}"
 CODEX_SESSIONS="${FM_CODEX_SESSIONS:-$HOME/.codex/sessions}"
 
 usage() {
-  echo "usage: fm-fleet-metrics.sh record <task> | range <task> [<head>] | check-complexity <S|M|L|XL>:<fix|feature|UI|infrastructure|API|migration>" >&2
+  echo "usage: fm-fleet-metrics.sh record <task> [--records-only] | range <task> [<head>] | check-complexity <S|M|L|XL>:<fix|feature|UI|infrastructure|API|migration>" >&2
   exit 2
 }
 
@@ -105,8 +109,10 @@ class_rank() { case "$1" in S) echo 1 ;; M) echo 2 ;; L) echo 3 ;; XL) echo 4 ;;
 # The captain wait is the union of the time any decision is open. Line times and
 # decision transitions follow bin/fm-classify-lib.sh, the owner of both rules;
 # a transition on a line with no time tag cannot be measured and is skipped.
+# The outcome is the last done or failed line whether or not it is timed; an
+# untimed one leaves the close time and work time unknown.
 status_times() {
-  local file=$1 start=${2:-0} kind=$3 line t verb was open='' resolve held since=0 wait=0 end=0 last=null lastany=0 work
+  local file=$1 start=${2:-0} kind=$3 line t verb was open='' resolve held since=0 wait=0 end='' terminal=0 last=null lastany=0 work
   [ -f "$file" ] || { echo "null null null null"; return 0; }
   resolve=${FM_CLASSIFY_RESOLVE_VERB:-$FM_CLASSIFY_RESOLVE_VERB_DEFAULT}
   held=${FM_CLASSIFY_CAPTAIN_HELD_VERB:-$FM_CLASSIFY_CAPTAIN_HELD_VERB_DEFAULT}
@@ -125,13 +131,17 @@ status_times() {
         fi
         ;;
     esac
+    case "$verb" in done|failed) terminal=1; end=$t; last=$verb ;; esac
     [ -n "$t" ] || continue
-    case "$verb" in done|failed) end=$t; last=$verb ;; esac
     lastany=$t
   done < "$file"
-  [ "$end" -gt 0 ] || end=$lastany
+  [ "$terminal" = 1 ] || [ "$lastany" -le 0 ] || end=$lastany
+  if [ -z "$end" ]; then
+    [ -z "$open" ] || wait=null
+    echo "null $wait null $last"
+    return 0
+  fi
   [ -z "$open" ] || [ "$since" -le 0 ] || [ "$end" -le "$since" ] || wait=$((wait + end - since))
-  [ "$end" -gt 0 ] || { echo "null null null $last"; return 0; }
   work=null
   if [ "${start:-0}" -gt 0 ] && [ $((end - start - wait)) -ge 0 ]; then work=$((end - start - wait)); fi
   echo "$work $wait $end $last"
@@ -203,24 +213,32 @@ codex_tokens() { # <worktree> <start-epoch> <model>: JSON object or null
     || echo null
 }
 
-# The task's own run: its repository, its branch, and created after its launch.
-nm_rounds() { # <project-dir> <branch> <start-epoch>: JSON object (with ci_wait_s) or null
-  local project=$1 branch=$2 start=$3 run ci shas
-  if [ ! -f "$NM_DB" ] || ! command -v sqlite3 >/dev/null 2>&1; then echo null; return 0; fi
+# The task's own run: its repository, its branch, created after its launch, and
+# the newest whose head is the task's verified head or an ancestor of it (a
+# gate's fix commits advance the branch past the run's head; an abandoned run's
+# head is not on the verified history). Run id, SHAs and CI wait stay inside
+# the collector; the row carries only the rounds and their reasons.
+nm_rounds() { # <git-dir> <project-dir> <branch> <start-epoch> <verified-head>: JSON object or null
+  local dir=$1 project=$2 branch=$3 start=$4 head=$5 db run='' id rhead ci shas
+  db=$(fm_nm_state_db "$dir")
+  if [ ! -f "$db" ] || ! command -v sqlite3 >/dev/null 2>&1; then echo null; return 0; fi
   case "$branch" in ''|*[!A-Za-z0-9._/-]*) echo null; return 0 ;; esac
-  [ -n "$project" ] || { echo null; return 0; }
+  [ -n "$project" ] && [ -n "$head" ] || { echo null; return 0; }
   case "${start:-0}" in *[!0-9]*) echo null; return 0 ;; esac
-  run=$(sqlite3 -readonly "$NM_DB" "select r.id from runs r join repos p on p.id = r.repo_id where p.working_path = '${project//\'/\'\'}' and r.branch = '$branch' and r.created_at >= ${start:-0} order by r.created_at desc limit 1" 2>/dev/null) || { echo null; return 0; }
-  [ -n "$run" ] || { echo null; return 0; }
-  shas=$(sqlite3 -readonly -separator ' ' "$NM_DB" "select base_sha, head_sha from runs where id='$run'" 2>/dev/null)
-  ci=$(sqlite3 -readonly "$NM_DB" "select coalesce(sum(duration_ms),0)/1000 from step_results where run_id='$run' and step_name='ci'" 2>/dev/null)
+  while read -r id rhead; do
+    [ -n "$rhead" ] || continue
+    if git -C "$dir" merge-base --is-ancestor "$rhead" "$head" 2>/dev/null; then run=$id; break; fi
+  done < <(sqlite3 -readonly -separator ' ' "$db" "select r.id, r.head_sha from runs r join repos p on p.id = r.repo_id where p.working_path = '${project//\'/\'\'}' and r.branch = '$branch' and r.created_at >= ${start:-0} order by r.created_at desc" 2>/dev/null)
+  case "$run" in ''|*[!A-Za-z0-9._-]*) echo null; return 0 ;; esac
+  shas=$(sqlite3 -readonly -separator ' ' "$db" "select base_sha, head_sha from runs where id='$run'" 2>/dev/null)
+  ci=$(sqlite3 -readonly "$db" "select coalesce(sum(duration_ms),0)/1000 from step_results where run_id='$run' and step_name='ci'" 2>/dev/null)
   case "$ci" in ''|*[!0-9]*) ci=null ;; esac
   # Each finding keeps its id, severity and step, and its description cut to 160
   # characters; nothing else leaves the gate's records.
-  { sqlite3 -readonly -json "$NM_DB" "select sr.step_name as step, r.trigger_type as trigger, r.findings_json as findings from step_rounds r join step_results sr on sr.id = r.step_result_id where sr.run_id='$run' order by sr.step_order, r.round" 2>/dev/null; } \
-    | jq -sc --arg run "$run" --argjson ci "$ci" --arg shas "$shas" '
+  { sqlite3 -readonly -json "$db" "select sr.step_name as step, r.trigger_type as trigger, r.findings_json as findings from step_rounds r join step_results sr on sr.id = r.step_result_id where sr.run_id='$run' order by sr.step_order, r.round" 2>/dev/null; } \
+    | jq -sc --argjson ci "$ci" --arg shas "$shas" '
     (.[0] // []) as $r
-    | { run: $run, ci_wait_s: $ci, base_sha: ($shas | split(" ")[0]), head_sha: ($shas | split(" ")[1]),
+    | { ci_wait_s: $ci, base_sha: ($shas | split(" ")[0]), head_sha: ($shas | split(" ")[1]),
         review_rounds: ($r | map(select(.step == "review")) | length),
         fix_rounds: ($r | map(select(.trigger != "initial")) | length),
         reasons: [ $r[] | .step as $s | ((.findings // "null") | (try fromjson catch null) | .findings? // [])[]?
@@ -243,18 +261,26 @@ work_range() { # <worktree> <base-branch> [<head>]
   printf '%s %s\n' "$from" "$to"
 }
 
+# A rename is one changed file whose old and new paths both count for
+# migrations and areas; -z keeps both paths whole.
 git_lines() { # <worktree> <from> <to>: JSON object or null
-  local wt=$1 from=$2 to=$3 numstat
+  local wt=$1 from=$2 to=$3
   [ -n "$from" ] && [ -n "$to" ] || { echo null; return 0; }
-  [ -d "$wt/.git" ] || [ -f "$wt/.git" ] || { echo null; return 0; }
-  numstat=$(git -C "$wt" diff --numstat "$from" "$to" 2>/dev/null) || { echo null; return 0; }
-  printf '%s\n' "$numstat" | jq -Rsc '
-    split("\n") | map(select(length > 0) | split("\t")) as $f
+  git -C "$wt" rev-parse --verify --quiet "$from^{commit}" >/dev/null 2>&1 \
+    && git -C "$wt" rev-parse --verify --quiet "$to^{commit}" >/dev/null 2>&1 || { echo null; return 0; }
+  git -C "$wt" diff --numstat -z "$from" "$to" 2>/dev/null | jq -Rsc '
+    split("\u0000") as $t
+    | (reduce range(0; $t | length) as $i ({skip: 0, f: []};
+        if .skip > 0 then .skip -= 1
+        elif ($t[$i] | length) == 0 then .
+        else ($t[$i] | split("\t")) as $p
+          | if ($p[2] // "") == "" then .f += [{a: $p[0], d: $p[1], paths: [$t[$i + 1], $t[$i + 2]]}] | .skip = 2
+            else .f += [{a: $p[0], d: $p[1], paths: [$p[2]]}] end end) | .f) as $f
     | { files: ($f | length),
-        added: ($f | map(.[0] | tonumber? // 0) | add // 0),
-        deleted: ($f | map(.[1] | tonumber? // 0) | add // 0),
-        migrations: ($f | map(select(.[2] | test("(^|/)(migrations?|db/migrate|database/migrations)/|migrat"; "i"))) | length),
-        areas: ($f | map(.[2] | split("/") | if length > 1 then .[0] else "." end) | unique) }' 2>/dev/null || echo null
+        added: ($f | map(.a | tonumber? // 0) | add // 0),
+        deleted: ($f | map(.d | tonumber? // 0) | add // 0),
+        migrations: ($f | map(select(any(.paths[]; test("(^|/)(migrations?|db/migrate|database/migrations)/|migrat"; "i")))) | length),
+        areas: ([ $f[].paths[] | split("/") | if length > 1 then .[0] else "." end ] | unique) }' 2>/dev/null || echo null
 }
 
 # Every model's usage at that model's price; unknown when any model, or any
@@ -280,43 +306,51 @@ meta_base_branch() { # <meta>
   printf '%s' "${base:-main}"
 }
 
-build_row() { # <task>; prints the JSON members for task.summary
-  local task=$1 meta="$STATE/$1.meta" status="$STATE/$1.status"
-  local project harness model effort mode kind branch base wt start complexity est_class est_type
+# <owned> is 0 for a records-only close whose slot now belongs to another task:
+# nothing is read from that worktree, so tokens and lines stay unknown.
+build_row() { # <task> <owned>; prints the JSON members for task.summary
+  local task=$1 owned=$2 meta="$STATE/$1.meta" status="$STATE/$1.status"
+  local project harness model effort mode kind branch base wt gitdir start complexity est_class est_type launch
   local work wait end outcome_state tokens cost nm range recorded landed lines out_class actual err ticket
   project=$(meta_get "$meta" project)
   harness=$(meta_get "$meta" harness); model=$(meta_get "$meta" model); effort=$(meta_get "$meta" effort)
   mode=$(meta_get "$meta" mode); kind=$(meta_get "$meta" kind); branch=$(meta_get "$meta" branch)
   base=$(meta_base_branch "$meta")
-  wt=$(meta_get "$meta" worktree); start=$(start_epoch "$task" "$meta")
+  wt=$(meta_get "$meta" worktree); start=$(start_epoch "$task" "$meta"); launch=$(meta_get "$meta" spawn_gen)
+  gitdir=$wt
+  [ "$owned" = 1 ] || gitdir=$project
   complexity=$(meta_get "$meta" complexity); est_class=${complexity%%:*}; est_type=${complexity#*:}
   [ -n "$complexity" ] || { est_class=; est_type=; }
   read -r work wait end outcome_state < <(status_times "$status" "$start" "${kind:-ship}")
   tokens=null
-  case "$harness" in
+  [ "$owned" = 1 ] && case "$harness" in
     claude) tokens=$(claude_tokens "$wt" "$start" "$(claude_root "$meta")") ;;
     codex) tokens=$(codex_tokens "$wt" "$start" "$model") ;;
   esac
   [ -n "$tokens" ] || tokens=null
   cost=$(price_cost "$tokens")
   [ -n "$cost" ] || cost=null
-  nm=$(nm_rounds "$project" "$branch" "$start")
+  # The verified head: the recorded landed or PR head, else the owned
+  # worktree's current head.
+  recorded=$(grep '^metrics_range=' "$meta" 2>/dev/null | tail -n1 | cut -d= -f2-)
+  landed=${recorded#* }
+  [ -n "$recorded" ] || landed=$(meta_get "$meta" pr_head)
+  [ -n "$landed" ] || [ "$owned" != 1 ] || landed=$(git -C "$wt" rev-parse --verify --quiet HEAD 2>/dev/null)
+  landed=$(git -C "$gitdir" rev-parse --verify --quiet "$landed^{commit}" 2>/dev/null) || landed=
+  nm=$(nm_rounds "$gitdir" "$project" "$branch" "$start" "$landed")
   [ -n "$nm" ] || nm=null
   CI_WAIT_S=$(printf '%s' "$nm" | jq -c '.ci_wait_s // null' 2>/dev/null)
   # Scouts deliver no changes, so they have no lines or measured class.
   lines=null; actual=null; err=null
   if [ "$kind" = scout ]; then
     lines='"not_applicable"'; actual='"not_applicable"'; err='"not_applicable"'
-  elif [ "$kind" = ship ]; then
-    # The run's own range when its head is the recorded landed or PR head (or
-    # nothing was recorded), else the range recorded when the ship reported
-    # ready or landed, else the worktree against its base: a landed branch
-    # reads empty there. The first range the worktree can resolve is used.
-    recorded=$(grep '^metrics_range=' "$meta" 2>/dev/null | tail -n1 | cut -d= -f2-)
-    landed=${recorded#* }
-    [ -n "$recorded" ] || landed=$(meta_get "$meta" pr_head)
-    range=$(printf '%s' "$nm" | jq -r --arg h "$landed" 'if .base_sha and .head_sha and ($h == "" or .head_sha == $h) then "\(.base_sha) \(.head_sha)" else empty end' 2>/dev/null)
-    lines=null
+  elif [ "$kind" = ship ] && [ "$owned" = 1 ]; then
+    # The run's own range when its head is the verified head itself, else the
+    # range recorded when the ship reported ready or landed, else the worktree
+    # against its base: a landed branch reads empty there. The first range the
+    # worktree can resolve is used.
+    range=$(printf '%s' "$nm" | jq -r '"\(.base_sha) \(.head_sha)"' 2>/dev/null)
+    [ "${range#* }" = "$landed" ] || range=
     for range in "$range" "$recorded" "$(work_range "$wt" "$base")"; do
       [ -n "$range" ] || continue
       lines=$(git_lines "$wt" "${range%% *}" "${range#* }")
@@ -336,7 +370,7 @@ build_row() { # <task>; prints the JSON members for task.summary
   jq -nc \
     --argjson ticket "$ticket" --arg project "${project##*/}" --arg mode "$mode" --arg kind "$kind" \
     --arg harness "$harness" --arg model "$model" --arg effort "$effort" \
-    --argjson tokens "$tokens" --argjson cost "$cost" --argjson nm "$nm" \
+    --argjson tokens "$tokens" --argjson cost "$cost" --argjson nm "$nm" --arg launch "$launch" \
     --argjson work "${work:-null}" --argjson wait "${wait:-null}" --argjson ci "${CI_WAIT_S:-null}" \
     --argjson end "${end:-null}" --arg outcome "${outcome_state:-null}" \
     --argjson lines "$lines" --argjson actual "$actual" --argjson err "$err" \
@@ -344,7 +378,9 @@ build_row() { # <task>; prints the JSON members for task.summary
     def n: if . == "" or . == "null" then null else . end;
     { ticket: $ticket, project: ($project | n), mode: ($mode | n), kind: ($kind | n),
       harness: ($harness | n), model: ($model | n), effort: ($effort | n),
-      tokens: $tokens, cost_usd_est: $cost, nm_rounds: $nm,
+      launch: ($launch | n),
+      tokens: $tokens, cost_usd_est: $cost,
+      nm_rounds: (if $nm == null then null else $nm | {review_rounds, fix_rounds, reasons} end),
       work_s: $work, ci_wait_s: $ci, captain_wait_s: $wait, closed_at: $end,
       lines: $lines,
       complexity: { estimated: ($est_class | n), type: ($est_type | n), actual: $actual, error: $err },
@@ -353,7 +389,7 @@ build_row() { # <task>; prints the JSON members for task.summary
 
 cmd=${1:-}
 case "$cmd" in
-  record) { [ "$#" -eq 2 ] && task_ok "$2"; } || usage ;;
+  record) { { [ "$#" -eq 2 ] || { [ "$#" -eq 3 ] && [ "$3" = --records-only ]; }; } && task_ok "$2"; } || usage ;;
   range) { { [ "$#" -eq 2 ] || [ "$#" -eq 3 ]; } && task_ok "$2"; } || usage ;;
   check-complexity) [ "$#" -eq 2 ] || usage; check_complexity "$2"; exit $? ;;
   *) usage ;;
@@ -372,7 +408,11 @@ fi
 . "$SCRIPT_DIR/fm-wake-lib.sh" || exit 1
 # shellcheck source=bin/fm-classify-lib.sh
 . "$SCRIPT_DIR/fm-classify-lib.sh" || exit 1
-if ! { row=$(build_row "$2") && [ -n "$row" ] \
+# shellcheck source=bin/fm-nm-run-lib.sh
+. "$SCRIPT_DIR/fm-nm-run-lib.sh" || exit 1
+owned=1
+[ "${3:-}" != --records-only ] || owned=0
+if ! { row=$(build_row "$2" "$owned") && [ -n "$row" ] \
   && FM_HOME=$FM_HOME FM_STATE_OVERRIDE=$STATE FM_CONFIG_OVERRIDE=$CONFIG \
     "$SCRIPT_DIR/fm-fleet-ledger.sh" summary "$2" "$row"; }; then
   echo "fm-fleet-metrics: could not record the summary row for $2" >&2

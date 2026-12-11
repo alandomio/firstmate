@@ -956,10 +956,13 @@ test_reassigned_pool_slot_finishes_own_cleanup_without_touching_the_slot() {
   [ "$rc" -eq 0 ] || fail "teardown of a clean ship task whose slot was reassigned failed: $(cat "$dir/stderr")"
   kill -0 "$worker" 2>/dev/null || fail "teardown killed the worker holding the clean reassigned pool slot"
   assert_reassigned_slot_left_alone "$dir" "$id" "$other" "clean reassigned slot without --force"
-  # The fleet summary row (docs/fleet-ledger.md) reads the worktree, which is now
-  # the claimant's, so the stale task gets none while its cleanup is still recorded.
-  assert_equals "task.cleaned_up" \
+  # The stale task still gets its fleet summary row (docs/fleet-ledger.md), but
+  # nothing read from the worktree, which is now the claimant's.
+  assert_equals "task.summary task.cleaned_up" \
     "$(jq -r --arg t "$id" 'select(.task == $t) | .event' "$dir/home/state/fleet-ledger.jsonl" | tr '\n' ' ' | sed 's/ $//')" \
+    "the stale task's close is summarized"
+  assert_equals '[null,null,"ship"]' \
+    "$(jq -c --arg t "$id" 'select(.task == $t and .event == "task.summary") | [.tokens, .lines, .kind]' "$dir/home/state/fleet-ledger.jsonl")" \
     "a reassigned slot's contents are not summarized under the stale task"
   kill "$worker" 2>/dev/null || true
   wait "$worker" 2>/dev/null || true

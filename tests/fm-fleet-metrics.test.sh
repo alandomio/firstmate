@@ -48,9 +48,9 @@ META
   printf '%s\n' "$h"
 }
 
-run_metrics() { # <home> args...; FM_NM_DB may name the home's no-mistakes database
+run_metrics() { # <home> args...; the home's no-mistakes database is <home>/nm/state.sqlite
   local h=$1; shift
-  FM_HOME=$h FM_NM_DB="${NM_DB:-$h/none.sqlite}" CLAUDE_CONFIG_DIR="$h/claude" FM_CODEX_SESSIONS="$h/codex" bash "$METRICS" "$@"
+  FM_HOME=$h NM_HOME="$h/nm" CLAUDE_CONFIG_DIR="$h/claude" FM_CODEX_SESSIONS="$h/codex" bash "$METRICS" "$@"
 }
 
 summaries() { # <home> [<task>]: the persisted task.summary records
@@ -91,9 +91,9 @@ test_retry_appends_once_per_incarnation() {
   FM_HOME=$h bash "$LEDGER_SH" cleaned_up SW-1 || fail "cleanup record failed"
   run_metrics "$h" record SW-1 || fail "record after cleanup failed"
   assert_equals 1 "$(summaries "$h" | wc -l | tr -d ' ')" "a teardown rerun after its cleanup record keeps the one raw row"
-  FM_HOME=$h bash "$LEDGER_SH" dispatched SW-1 ship origin claude opus || fail "dispatch record failed"
+  set_meta "$h" spawn_gen s1790000000.2.1
   run_metrics "$h" record SW-1 || fail "record failed"
-  assert_equals 2 "$(summaries "$h" | wc -l | tr -d ' ')" "a new dispatch of the same id gets its own row"
+  assert_equals 2 "$(summaries "$h" | wc -l | tr -d ' ')" "a new launch of the same id gets its own row, even with no dispatch record"
   pass "the summary row is appended once per task incarnation"
 }
 
@@ -105,7 +105,7 @@ test_nm_rounds_reasons_and_repo_scope() {
   head=$(git -C "$h/my_wt" rev-parse HEAD); prev=$(git -C "$h/my_wt" rev-parse HEAD~1); root=$(git -C "$h/my_wt" rev-parse HEAD~2)
   long=$(printf 'd%.0s' $(seq 1 200))
   # A second project validated the same branch later, over the whole branch.
-  sqlite3 "$h/state.sqlite" "
+  mkdir -p "$h/nm" && sqlite3 "$h/nm/state.sqlite" "
     create table repos(id text, working_path text);
     create table runs(id text, repo_id text, branch text, base_sha text, head_sha text, created_at int);
     create table step_results(id text, run_id text, step_name text, step_order int, duration_ms int);
@@ -118,14 +118,14 @@ test_nm_rounds_reasons_and_repo_scope() {
       ('b','s1',2,'auto_fix','{\"findings\":[],\"summary\":\"\"}'),
       ('c','s2',1,'initial','{\"findings\":[{\"id\":\"z\",\"severity\":\"warning\",\"description\":\"ci\"}]}'),('d','s2',2,'auto_fix',null);"
   printf '%s\n' '{"claude-opus-5-5":{"input":10,"output":50,"cache_read":1,"cache_write":12}}' > "$h/config/fleet-metrics-prices.json"
-  NM_DB="$h/state.sqlite" run_metrics "$h" record SW-1 || fail "record failed"
+  run_metrics "$h" record SW-1 || fail "record failed"
   row=$(summaries "$h")
-  assert_equals r1 "$(jq -r .nm_rounds.run <<<"$row")" "the task's own project's run, not a newer run of the same branch elsewhere"
+  assert_equals '["fix_rounds","reasons","review_rounds"]' "$(jq -c '.nm_rounds | keys' <<<"$row")" "rounds and reasons only"
   assert_equals "2 2" "$(jq -r '"\(.nm_rounds.review_rounds) \(.nm_rounds.fix_rounds)"' <<<"$row")" "review rounds are the review step's; fix rounds are every non-initial round"
   assert_equals '[["review","x","error",160],["review","y","info",5],["ci","z","warning",2]]' \
     "$(jq -c '[.nm_rounds.reasons[] | [.step, .id, .severity, (.description | length)]]' <<<"$row")" "each finding keeps id, severity, step and a 160-character description"
   assert_equals '["description","id","severity","step"]' "$(jq -c '.nm_rounds.reasons[0] | keys' <<<"$row")" "nothing else from the gate record"
-  assert_equals 90 "$(jq -r .ci_wait_s <<<"$row")" "ci wait"
+  assert_equals 90 "$(jq -r .ci_wait_s <<<"$row")" "ci wait of the task's own project's run, not a newer run of the same branch elsewhere"
   assert_equals 1 "$(jq -r .lines.files <<<"$row")" "lines come from the run's own base and head, not the merge base"
   # (10*10 + 20*50 + 30*1 + 40*12) / 1e6 from the fixture's prices and usage.
   assert_equals 0.00161 "$(jq -r .cost_usd_est <<<"$row")" "priced cost"
@@ -230,21 +230,79 @@ test_unlanded_run_does_not_override_landed_range() {
   git -C "$h/my_wt" add -A && gitc "$h/my_wt" commit -q -m attempt
   later=$(git -C "$h/my_wt" rev-parse HEAD)
   set_meta "$h" metrics_range "$base $landed"
-  sqlite3 "$h/state.sqlite" "
+  mkdir -p "$h/nm" && sqlite3 "$h/nm/state.sqlite" "
     create table repos(id text, working_path text);
     create table runs(id text, repo_id text, branch text, base_sha text, head_sha text, created_at int);
     create table step_results(id text, run_id text, step_name text, step_order int, duration_ms int);
     create table step_rounds(id text, step_result_id text, round int, trigger_type text, findings_json text);
     insert into repos values('p1','$h/origin');
     insert into runs values('rb','p1','fm/SW-1','$base','$later',1790000500);"
-  NM_DB="$h/state.sqlite" run_metrics "$h" record SW-1 || fail "record failed"
+  run_metrics "$h" record SW-1 || fail "record failed"
   # The landed range base..landed changes src/x.php and the migration; the abandoned run adds z.php.
   assert_equals 2 "$(summaries "$h" | jq -r .lines.files)" "a run whose head did not land does not replace the landed range"
+  assert_equals null "$(summaries "$h" | jq -c .nm_rounds)" "an abandoned run's rounds are not the task's"
   set_meta "$h" metrics_range "$base $later"
-  printf '%s\n' '{"v":1,"ts":1790000000,"event":"task.dispatched","task":"SW-1"}' >> "$h/state/fleet-ledger.jsonl"
-  NM_DB="$h/state.sqlite" run_metrics "$h" record SW-1 || fail "record failed"
-  assert_equals 3 "$(summaries "$h" | tail -n1 | jq -r .lines.files)" "a run whose head landed is used"
+  set_meta "$h" spawn_gen s1790000000.2.1
+  sqlite3 "$h/nm/state.sqlite" "update runs set base_sha = '$landed'"
+  run_metrics "$h" record SW-1 || fail "record failed"
+  # The run's own range landed..later is z.php alone; the recorded range would give 3 files.
+  assert_equals 1 "$(summaries "$h" | tail -n1 | jq -r .lines.files)" "a run whose head landed is used"
   pass "the run's range is used only when its head is the landed head"
+}
+
+test_unbound_run_ignored_before_publication() {
+  local h b row
+  h=$(make_home unbound)
+  printf 'b\n' > "$h/my_wt/src/b.php"
+  git -C "$h/my_wt" add -A && gitc "$h/my_wt" commit -q -m attempt
+  b=$(git -C "$h/my_wt" rev-parse HEAD)
+  git -C "$h/my_wt" reset -q --hard HEAD~1
+  mkdir -p "$h/nm" && sqlite3 "$h/nm/state.sqlite" "
+    create table repos(id text, working_path text);
+    create table runs(id text, repo_id text, branch text, base_sha text, head_sha text, created_at int);
+    create table step_results(id text, run_id text, step_name text, step_order int, duration_ms int);
+    create table step_rounds(id text, step_result_id text, round int, trigger_type text, findings_json text);
+    insert into repos values('p1','$h/origin');
+    insert into runs values('ra','p1','fm/SW-1','$(git -C "$h/my_wt" rev-parse HEAD~1)','$(git -C "$h/my_wt" rev-parse HEAD)',1790000100),
+      ('rb','p1','fm/SW-1','$(git -C "$h/my_wt" rev-parse HEAD~1)','$b',1790000200);
+    insert into step_results values('sa','ra','review',1,10),('sb','rb','ci',3,5000);
+    insert into step_rounds values('a','sa',1,'initial','{\"findings\":[]}');"
+  run_metrics "$h" record SW-1 || fail "record failed"
+  row=$(summaries "$h")
+  # Run A is at the worktree's head; run B's head was reset away and is not on its history.
+  assert_equals '[1,0]' "$(jq -c '[.nm_rounds.review_rounds, .ci_wait_s]' <<<"$row")" "rounds and CI of the run the worktree still holds"
+  assert_equals 2 "$(jq -r .lines.files <<<"$row")" "lines of the worktree's own head, not the abandoned run's"
+  pass "an unpublished ship binds its run to the worktree's current head"
+}
+
+test_untimed_terminal_outcome() {
+  local h
+  h=$(make_home untimed)
+  printf 'working [at=1790000100]: a\ndone: ok\n' > "$h/state/SW-1.status"
+  run_metrics "$h" record SW-1 || fail "record failed"
+  assert_equals '["done",null,null]' "$(summaries "$h" | jq -c '[.outcome, .closed_at, .work_s]')" "untimed terminal line"
+  pass "an untimed terminal line keeps its outcome and leaves its times unknown"
+}
+
+test_rename_counts_both_paths() {
+  local h row
+  h=$(make_home rename)
+  git -C "$h/my_wt" mv src/x.php db/migrations/002.sql && gitc "$h/my_wt" commit -q -m move
+  set_meta "$h" metrics_range "$(git -C "$h/my_wt" rev-parse HEAD~1) $(git -C "$h/my_wt" rev-parse HEAD)"
+  run_metrics "$h" record SW-1 || fail "record failed"
+  row=$(summaries "$h")
+  assert_equals '[1,1,["db","src"]]' "$(jq -c '[.lines.files, .lines.migrations, .lines.areas]' <<<"$row")" "a cross-directory rename"
+  pass "a rename is one file whose old and new paths both count"
+}
+
+test_records_only_reads_no_worktree() {
+  local h row
+  h=$(make_home recordsonly)
+  run_metrics "$h" record SW-1 --records-only || fail "record failed"
+  row=$(summaries "$h")
+  assert_equals '[null,null,null,"done",300,"L"]' \
+    "$(jq -c '[.tokens, .cost_usd_est, .lines, .outcome, .captain_wait_s, .complexity.estimated]' <<<"$row")" "own metadata and status, no worktree reads"
+  pass "a records-only close summarizes the task without reading its reassigned worktree"
 }
 
 test_scout_not_applicable() {
@@ -324,6 +382,10 @@ test_codex_sessions_summed_after_launch
 test_overlapping_decisions_wait
 test_landed_branch_uses_recorded_range
 test_unlanded_run_does_not_override_landed_range
+test_unbound_run_ignored_before_publication
+test_untimed_terminal_outcome
+test_rename_counts_both_paths
+test_records_only_reads_no_worktree
 test_scout_not_applicable
 test_flag_off
 test_relaunch_keeps_first_launch

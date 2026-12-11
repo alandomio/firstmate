@@ -20,7 +20,7 @@
 #   bin/fm-teardown.sh           cleaned_up
 #   bin/fm-fleet-metrics.sh      summary (the per-task close row; the members are
 #                                built there, this only wraps and appends them,
-#                                at most once per task incarnation)
+#                                at most once per task launch)
 #
 # Usage:
 #   fm-fleet-ledger.sh dispatched <task> <kind> <project> <harness> <model>
@@ -231,12 +231,11 @@ case "$cmd" in
     ;;
   summary)
     capture_task "$2" || rc=1
-    # One row per task incarnation: a retried teardown finds the row it already
-    # wrote, and only a new dispatch of the same id starts a new incarnation.
-    if [ ! -f "$LEDGER" ] || ! jq -en --arg t "$2" 'reduce (inputs | select(.task == $t)) as $r (false;
-        if $r.event == "task.summary" then true
-        elif $r.event == "task.dispatched" then false
-        else . end)' "$LEDGER" >/dev/null 2>&1; then
+    # One row per task launch: a retried teardown finds the row it already wrote
+    # for the same launch, and a new launch of the same id, logged or not, has
+    # its own.
+    if [ ! -f "$LEDGER" ] || ! jq -en --arg t "$2" --argjson l "$(printf '%s' "$3" | jq -c '.launch // null')" \
+        'any(inputs; .task == $t and .event == "task.summary" and (.launch // null) == $l)' "$LEDGER" >/dev/null 2>&1; then
       append task.summary "$2" '$row' --argjson row "$3" || rc=1
     fi
     ;;

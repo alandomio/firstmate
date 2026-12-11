@@ -74,8 +74,10 @@ in_home() {  # <command...>: run one real script against the case home
     PATH="$FAKEBIN:$PATH" "$@"
 }
 
-# Spawn, write status lines, poll once, land locally, clean up.
-run_lifecycle() {
+# Spawn, write status lines, poll once, land locally (<merges> times, default
+# once), clean up.
+run_lifecycle() {  # [<merges>]
+  local merge
   local out
   out=$(in_home "$ROOT/bin/fm-spawn.sh" "$TASK" "$PROJ_DIR" --mode local-only --yolo off 2>&1) \
     || fail "spawn failed: $out"
@@ -94,7 +96,9 @@ run_lifecycle() {
   git -C "$WT_DIR" add landed.txt
   git -C "$WT_DIR" -c user.name='Firstmate Tests' -c user.email='tests@example.invalid' \
     commit -qm 'landed'
-  out=$(in_home "$ROOT/bin/fm-merge-local.sh" "$TASK" 2>&1) || fail "local merge failed: $out"
+  for merge in $(seq 1 "${1:-1}"); do
+    out=$(in_home "$ROOT/bin/fm-merge-local.sh" "$TASK" 2>&1) || fail "local merge $merge failed: $out"
+  done
   out=$(in_home "$ROOT/bin/fm-teardown.sh" "$TASK" 2>&1) || fail "teardown failed: $out"
 }
 
@@ -128,7 +132,20 @@ EOF
   assert_not_contains "$LEDGER_AFTER_POLL" "partial line" "the poll recorded a line before its newline arrived"
   assert_contains "$LEDGER_AFTER_POLL" '"state":"needs-decision"' "the watcher poll did not record the status lines"
   assert_absent "$HOME_DIR/state/.$TASK.fleet-ledger-offset" "cleanup left the task's ledger offset behind"
+  # The terminal line "done: ready in branch" carries no time tag: its outcome
+  # counts, while its close time and the work time are unknown.
+  assert_equals '["done",null,null]' \
+    "$(ledger_rows 'select(.event == "task.summary") | [.outcome, .closed_at, .work_s]')" "untimed terminal outcome"
   pass "flag on: dispatch, polled status lines, the local merge after its task's pending lines, and cleanup are recorded in order"
+}
+
+test_repeat_local_landing_keeps_the_landed_range() {
+  make_case on-remerge on
+  run_lifecycle 2
+  # The task's one commit adds landed.txt; the second landing is a no-op.
+  assert_equals '[1,1,0]' "$(ledger_rows 'select(.event == "task.summary") | [.lines.files, .lines.added, .lines.deleted]')" \
+    "a repeat landing keeps the first landing's range"
+  pass "a repeated local landing does not erase the recorded range"
 }
 
 test_flag_on_records_a_pr_merge_once() {
@@ -291,6 +308,7 @@ test_flag_off_writes_nothing() {
 }
 
 test_flag_on_records_the_task_lifecycle
+test_repeat_local_landing_keeps_the_landed_range
 test_flag_on_records_a_pr_merge_once
 test_flag_on_records_a_pr_registration
 test_worker_status_line_is_recorded_when_written
