@@ -3857,7 +3857,7 @@ fi
 
 # Fleet metrics summary row (docs/fleet-ledger.md), while the worktree still
 # holds the changed lines; off costs one file test, and a failure never stops teardown.
-if [ "$KIND" != secondmate ] && [ -e "$CONFIG/fleet-ledger" ]; then
+if [ "$KIND" != secondmate ] && teardown_owns_worktree && [ -e "$CONFIG/fleet-ledger" ]; then
   FM_HOME=$FM_HOME FM_STATE_OVERRIDE=$STATE FM_CONFIG_OVERRIDE=$CONFIG \
     "$SCRIPT_DIR/fm-fleet-metrics.sh" record "$ID" || true
 fi

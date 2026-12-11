@@ -1912,13 +1912,16 @@ if [ "${#POS[@]}" -gt 0 ] && [ "${POS[0]}" != "$idpart" ] && case "$idpart" in *
     echo "error: config/crew-dispatch.json is active - pass an explicit harness resolved from the dispatch rules (the consultation backstop, so the rules are never silently skipped)." >&2
     exit 1
   fi
+  [ -z "$COMPLEXITY_ARG" ] || {
+    echo "error: --complexity is a per-task estimate; spawn each task on its own with its own --complexity instead of a batch" >&2
+    exit 1
+  }
   rc=0
   shared_args=()
   [ -z "$HARNESS_ARG" ] || shared_args+=(--harness "$HARNESS_ARG")
   [ -z "$MODEL" ] || shared_args+=(--model "$MODEL")
   [ -z "$EFFORT" ] || shared_args+=(--effort "$EFFORT")
   [ -z "$ADVISOR_ARG" ] || shared_args+=(--advisor "$ADVISOR_ARG")
-  [ -z "$COMPLEXITY_ARG" ] || shared_args+=(--complexity "$COMPLEXITY_ARG")
   [ -z "$BACKEND_ARG" ] || shared_args+=(--backend "$BACKEND_ARG")
   # One delivery contract applies to every pair in a batch, exactly like the shared
   # harness. Each pair still re-validates it against its own brief, so a batch

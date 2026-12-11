@@ -232,10 +232,10 @@ case "$cmd" in
   summary)
     capture_task "$2" || rc=1
     # One row per task incarnation: a retried teardown finds the row it already
-    # wrote, and a new dispatch or cleanup of the same id starts a new incarnation.
+    # wrote, and only a new dispatch of the same id starts a new incarnation.
     if [ ! -f "$LEDGER" ] || ! jq -en --arg t "$2" 'reduce (inputs | select(.task == $t)) as $r (false;
         if $r.event == "task.summary" then true
-        elif $r.event == "task.dispatched" or $r.event == "task.cleaned_up" then false
+        elif $r.event == "task.dispatched" then false
         else . end)' "$LEDGER" >/dev/null 2>&1; then
       append task.summary "$2" '$row' --argjson row "$3" || rc=1
     fi

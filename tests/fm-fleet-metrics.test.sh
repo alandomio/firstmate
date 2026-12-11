@@ -89,8 +89,11 @@ test_retry_appends_once_per_incarnation() {
   run_metrics "$h" record SW-1 || fail "retried record failed"
   assert_equals 1 "$(summaries "$h" | wc -l | tr -d ' ')" "a retried close keeps the one raw row"
   FM_HOME=$h bash "$LEDGER_SH" cleaned_up SW-1 || fail "cleanup record failed"
+  run_metrics "$h" record SW-1 || fail "record after cleanup failed"
+  assert_equals 1 "$(summaries "$h" | wc -l | tr -d ' ')" "a teardown rerun after its cleanup record keeps the one raw row"
+  FM_HOME=$h bash "$LEDGER_SH" dispatched SW-1 ship origin claude opus || fail "dispatch record failed"
   run_metrics "$h" record SW-1 || fail "record failed"
-  assert_equals 2 "$(summaries "$h" | wc -l | tr -d ' ')" "a reused id after cleanup gets its own row"
+  assert_equals 2 "$(summaries "$h" | wc -l | tr -d ' ')" "a new dispatch of the same id gets its own row"
   pass "the summary row is appended once per task incarnation"
 }
 
@@ -139,6 +142,20 @@ test_mixed_models_priced_per_message() {
   # 0.00161 for the opus message plus 100*2/1e6 for the haiku one.
   assert_equals 0.00181 "$(summaries "$h" | jq -r .cost_usd_est)" "each message at its own model's rate"
   pass "mixed-model usage is priced per model"
+}
+
+test_missing_rate_is_unknown_cost() {
+  local h
+  h=$(make_home norate)
+  printf '%s\n' '{"claude-opus-5-5":{"input":10,"cache_read":1,"cache_write":12}}' > "$h/config/fleet-metrics-prices.json"
+  run_metrics "$h" record SW-1 || fail "record failed"
+  assert_equals null "$(summaries "$h" | jq -c .cost_usd_est)" "output tokens with no output rate are not free"
+  h=$(make_home zerorate)
+  printf '%s\n' '{"claude-opus-5-5":{"input":10,"output":0,"cache_read":1,"cache_write":12}}' > "$h/config/fleet-metrics-prices.json"
+  run_metrics "$h" record SW-1 || fail "record failed"
+  # (10*10 + 20*0 + 30*1 + 40*12) / 1e6
+  assert_equals 0.00061 "$(summaries "$h" | jq -r .cost_usd_est)" "an explicit zero rate is a rate"
+  pass "a consumed usage category without a rate makes the cost unknown"
 }
 
 test_claude_pinned_account_root() {
@@ -205,6 +222,31 @@ test_landed_branch_uses_recorded_range() {
   pass "a landed branch is measured from the range recorded when it was ready"
 }
 
+test_unlanded_run_does_not_override_landed_range() {
+  local h landed base later
+  h=$(make_home unlanded)
+  base=$(git -C "$h/my_wt" rev-parse HEAD~1); landed=$(git -C "$h/my_wt" rev-parse HEAD)
+  printf 'z\n' > "$h/my_wt/src/z.php"
+  git -C "$h/my_wt" add -A && gitc "$h/my_wt" commit -q -m attempt
+  later=$(git -C "$h/my_wt" rev-parse HEAD)
+  set_meta "$h" metrics_range "$base $landed"
+  sqlite3 "$h/state.sqlite" "
+    create table repos(id text, working_path text);
+    create table runs(id text, repo_id text, branch text, base_sha text, head_sha text, created_at int);
+    create table step_results(id text, run_id text, step_name text, step_order int, duration_ms int);
+    create table step_rounds(id text, step_result_id text, round int, trigger_type text, findings_json text);
+    insert into repos values('p1','$h/origin');
+    insert into runs values('rb','p1','fm/SW-1','$base','$later',1790000500);"
+  NM_DB="$h/state.sqlite" run_metrics "$h" record SW-1 || fail "record failed"
+  # The landed range base..landed changes src/x.php and the migration; the abandoned run adds z.php.
+  assert_equals 2 "$(summaries "$h" | jq -r .lines.files)" "a run whose head did not land does not replace the landed range"
+  set_meta "$h" metrics_range "$base $later"
+  printf '%s\n' '{"v":1,"ts":1790000000,"event":"task.dispatched","task":"SW-1"}' >> "$h/state/fleet-ledger.jsonl"
+  NM_DB="$h/state.sqlite" run_metrics "$h" record SW-1 || fail "record failed"
+  assert_equals 3 "$(summaries "$h" | tail -n1 | jq -r .lines.files)" "a run whose head landed is used"
+  pass "the run's range is used only when its head is the landed head"
+}
+
 test_scout_not_applicable() {
   local h
   h=$(make_home scout)
@@ -237,11 +279,13 @@ test_relaunch_keeps_first_launch() {
 test_prior_incarnation_dispatch_ignored() {
   local h
   h=$(make_home incarnation)
-  printf '%s\n' '{"v":1,"ts":1780000000,"event":"task.dispatched","task":"SW-1"}' '{"v":1,"ts":1780000500,"event":"task.summary","task":"SW-1"}' \
+  # An earlier incarnation closed before summary rows existed; this one was
+  # dispatched while the ledger was off, so it has no dispatch record of its own.
+  printf '%s\n' '{"v":1,"ts":1780000000,"event":"task.dispatched","task":"SW-1"}' \
     '{"v":1,"ts":1780000600,"event":"task.cleaned_up","task":"SW-1"}' > "$h/state/fleet-ledger.jsonl"
   set_meta "$h" spawn_gen s1790000600.1.1
   run_metrics "$h" record SW-1 || fail "record failed"
-  assert_equals 100 "$(summaries "$h" | jq -r 'select(.ts > 1780000500) | .work_s')" "work time counts from this incarnation's launch"
+  assert_equals 100 "$(summaries "$h" | jq -r .work_s)" "work time counts from this incarnation's launch"
   pass "an earlier incarnation's dispatch is not this task's launch"
 }
 
@@ -264,6 +308,8 @@ test_complexity_grammar() {
   assert_contains "$out" "--complexity must start with S, M, L or XL" "spawn refuses the estimate by its grammar"
   out=$("$ROOT/bin/fm-spawn.sh" t "$TMP_ROOT" --scout --complexity=M:fix 2>&1)
   case "$out" in *--complexity*) fail "spawn must accept a valid estimate: $out" ;; esac
+  out=$("$ROOT/bin/fm-spawn.sh" a="$TMP_ROOT" b="$TMP_ROOT" --scout --complexity=M:fix 2>&1) && fail "a batch spawn must refuse a shared estimate"
+  assert_contains "$out" "--complexity is a per-task estimate" "a batch spawn refuses one estimate for every task"
   bash "$LEDGER_SH" summary x not-json 2>/dev/null && fail "ledger summary must refuse a non-object"
   pass "the complexity grammar is enforced by the checker and by spawn"
 }
@@ -272,10 +318,12 @@ test_record_writes_one_summary_row
 test_retry_appends_once_per_incarnation
 test_nm_rounds_reasons_and_repo_scope
 test_mixed_models_priced_per_message
+test_missing_rate_is_unknown_cost
 test_claude_pinned_account_root
 test_codex_sessions_summed_after_launch
 test_overlapping_decisions_wait
 test_landed_branch_uses_recorded_range
+test_unlanded_run_does_not_override_landed_range
 test_scout_not_applicable
 test_flag_off
 test_relaunch_keeps_first_launch

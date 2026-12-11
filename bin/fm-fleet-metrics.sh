@@ -257,16 +257,19 @@ git_lines() { # <worktree> <from> <to>: JSON object or null
         areas: ($f | map(.[2] | split("/") | if length > 1 then .[0] else "." end) | unique) }' 2>/dev/null || echo null
 }
 
-# Every model's usage at that model's price; unknown when any model is unpriced.
+# Every model's usage at that model's price; unknown when any model, or any
+# usage category it consumed, has no rate (an explicit 0 is a rate).
 price_cost() { # <tokens-json>: estimated USD or null
   local f="$CONFIG/fleet-metrics-prices.json"
   [ -f "$f" ] || { echo null; return 0; }
   jq -nc --argjson t "$1" --slurpfile p "$f" '
     if $t == null or ($t.by_model | length) == 0 then null else
       [ $t.by_model | to_entries[] | ($p[0][.key] // null) as $x
+        | .value as $u
         | if $x == null then null else
-          (.value.input * ($x.input // 0)) + (.value.output * ($x.output // 0))
-          + (.value.cache_read * ($x.cache_read // 0)) + (.value.cache_write * ($x.cache_write // 0)) end ]
+          [ "input", "output", "cache_read", "cache_write" ]
+          | map(if $u[.] == 0 then 0 elif ($x[.] | type) == "number" then $u[.] * $x[.] else null end)
+          | if any(. == null) then null else add end end ]
       | if any(. == null) then null else add / 1000000 end end' 2>/dev/null || echo null
 }
 
@@ -280,7 +283,7 @@ meta_base_branch() { # <meta>
 build_row() { # <task>; prints the JSON members for task.summary
   local task=$1 meta="$STATE/$1.meta" status="$STATE/$1.status"
   local project harness model effort mode kind branch base wt start complexity est_class est_type
-  local work wait end outcome_state tokens cost nm range lines out_class actual err pr ticket
+  local work wait end outcome_state tokens cost nm range recorded landed lines out_class actual err ticket
   project=$(meta_get "$meta" project)
   harness=$(meta_get "$meta" harness); model=$(meta_get "$meta" model); effort=$(meta_get "$meta" effort)
   mode=$(meta_get "$meta" mode); kind=$(meta_get "$meta" kind); branch=$(meta_get "$meta" branch)
@@ -289,7 +292,6 @@ build_row() { # <task>; prints the JSON members for task.summary
   complexity=$(meta_get "$meta" complexity); est_class=${complexity%%:*}; est_type=${complexity#*:}
   [ -n "$complexity" ] || { est_class=; est_type=; }
   read -r work wait end outcome_state < <(status_times "$status" "$start" "${kind:-ship}")
-  pr=$(meta_get "$meta" pr)
   tokens=null
   case "$harness" in
     claude) tokens=$(claude_tokens "$wt" "$start" "$(claude_root "$meta")") ;;
@@ -306,12 +308,20 @@ build_row() { # <task>; prints the JSON members for task.summary
   if [ "$kind" = scout ]; then
     lines='"not_applicable"'; actual='"not_applicable"'; err='"not_applicable"'
   elif [ "$kind" = ship ]; then
-    # The run's own range, else the range recorded when the ship reported ready,
-    # else the worktree against its base: a landed branch reads empty there.
-    range=$(printf '%s' "$nm" | jq -r 'if .base_sha and .head_sha then "\(.base_sha) \(.head_sha)" else empty end' 2>/dev/null)
-    [ -n "$range" ] || range=$(grep '^metrics_range=' "$meta" 2>/dev/null | tail -n1 | cut -d= -f2-)
-    [ -n "$range" ] || range=$(work_range "$wt" "$base")
-    lines=$(git_lines "$wt" "${range%% *}" "${range#* }")
+    # The run's own range when its head is the recorded landed or PR head (or
+    # nothing was recorded), else the range recorded when the ship reported
+    # ready or landed, else the worktree against its base: a landed branch
+    # reads empty there. The first range the worktree can resolve is used.
+    recorded=$(grep '^metrics_range=' "$meta" 2>/dev/null | tail -n1 | cut -d= -f2-)
+    landed=${recorded#* }
+    [ -n "$recorded" ] || landed=$(meta_get "$meta" pr_head)
+    range=$(printf '%s' "$nm" | jq -r --arg h "$landed" 'if .base_sha and .head_sha and ($h == "" or .head_sha == $h) then "\(.base_sha) \(.head_sha)" else empty end' 2>/dev/null)
+    lines=null
+    for range in "$range" "$recorded" "$(work_range "$wt" "$base")"; do
+      [ -n "$range" ] || continue
+      lines=$(git_lines "$wt" "${range%% *}" "${range#* }")
+      [ "${lines:-null}" = null ] || break
+    done
     [ -n "$lines" ] || lines=null
     if [ "$lines" != null ]; then
       out_class=$(class_for_lines "$(printf '%s' "$lines" | jq '.added + .deleted')")
@@ -330,7 +340,7 @@ build_row() { # <task>; prints the JSON members for task.summary
     --argjson work "${work:-null}" --argjson wait "${wait:-null}" --argjson ci "${CI_WAIT_S:-null}" \
     --argjson end "${end:-null}" --arg outcome "${outcome_state:-null}" \
     --argjson lines "$lines" --argjson actual "$actual" --argjson err "$err" \
-    --arg est_class "$est_class" --arg est_type "$est_type" --arg pr "$pr" '
+    --arg est_class "$est_class" --arg est_type "$est_type" '
     def n: if . == "" or . == "null" then null else . end;
     { ticket: $ticket, project: ($project | n), mode: ($mode | n), kind: ($kind | n),
       harness: ($harness | n), model: ($model | n), effort: ($effort | n),
@@ -338,7 +348,7 @@ build_row() { # <task>; prints the JSON members for task.summary
       work_s: $work, ci_wait_s: $ci, captain_wait_s: $wait, closed_at: $end,
       lines: $lines,
       complexity: { estimated: ($est_class | n), type: ($est_type | n), actual: $actual, error: $err },
-      pr: ($pr | n), outcome: ($outcome | n) }'
+      outcome: ($outcome | n) }'
 }
 
 cmd=${1:-}
