@@ -8,6 +8,7 @@ It is the stable, documented hook for firstmate status; this page is its contrac
 Create the presence flag `config/fleet-ledger` in a firstmate home to turn the ledger on, and delete it to turn the ledger off.
 The flag is local, gitignored, per home, and not inherited by second mate homes, so each home that should publish a ledger needs its own flag.
 While the flag is absent, each producer performs one file-existence test and nothing else: no process starts and nothing is written.
+Turning it on is an operator step in the live home, not part of any change to this repository: after the change that adds a producer is merged, firstmate creates `config/fleet-ledger` in that home, and every task closed from then on gets its summary row.
 
 ## The file
 
@@ -33,7 +34,7 @@ Readers must ignore members and events they do not recognize, so later versions 
 | `task.status`      | `state`, `key`, `text`                         | A complete, nonblank line in the task's status log is captured. |
 | `task.pr_ready`    | `pr`                                           | Firstmate records the task's PR as ready for review. |
 | `task.merged`      | `via` (`"pr"` or `"local"`), plus `pr` when `via` is `"pr"` | The task's PR merge is recorded, or its local-only branch landed. |
-| `task.summary`     | the summary-row members below                  | Teardown closes a ship or scout, just before its worktree is returned; `bin/fm-fleet-metrics.sh backfill` writes a reduced row for tasks in the done archive that closed earlier. |
+| `task.summary`     | the summary-row members below                  | Teardown closes a ship or scout, just before its worktree is returned. At most one is written per task incarnation: a retried teardown writes none, and a later `task.dispatched` or `task.cleaned_up` for the same id starts a new incarnation. |
 | `task.cleaned_up`  | none                                           | The task's worker and local copy were removed. |
 
 `task.dispatched` members: `kind` is `ship`, `scout`, or `secondmate`; `project` is the project directory name, or `null` for a remote second mate; `harness` names the agent tool; `model` is the requested model, or `null` for the tool's default.
@@ -58,8 +59,7 @@ Example:
 
 ## The task summary row
 
-`bin/fm-fleet-metrics.sh show` prints the latest `task.summary` row of every task as a table, and `show --json` prints them as one JSON array; `--task <id>` selects one.
-A task closed twice shows only its latest row.
+Read the rows directly from the ledger, for example with `jq 'select(.event == "task.summary")' state/fleet-ledger.jsonl`.
 A source that is missing for a task is recorded as `null`, never guessed.
 
 | Member | Meaning |
@@ -67,19 +67,17 @@ A source that is missing for a task is recorded as `null`, never guessed.
 | `ticket` | The task id when it has the shape `ABC-123`, else `null` |
 | `project`, `mode`, `kind` | Project directory name, delivery mode, and `ship` or `scout` |
 | `harness`, `model`, `effort` | As recorded in the task's metadata |
-| `tokens` | `input`, `output`, `cache_read`, `cache_write`, `model`, `source`; from the Claude transcripts of the task's worktree after its first launch (one usage per message id) or the Codex session whose working directory is that worktree; `null` for other harnesses |
-| `cost_usd_est` | Estimated dollars, only when `config/fleet-metrics-prices.json` prices `tokens.model` (`{"<model>": {"input": n, "output": n, "cache_read": n, "cache_write": n}}`, dollars per million tokens); there is no built-in price table |
-| `nm_rounds` | From the no-mistakes database: `review_rounds` (rounds of the review step), `fix_rounds` (rounds of every step not triggered as `initial`), `reasons` (per step, the rounds that reported findings and how many findings they reported), `ci_wait_s`, and the run's `base_sha` and `head_sha` |
-| `work_s`, `captain_wait_s`, `ci_wait_s` | Seconds from the first launch (the task's `task.dispatched` record, else its current launch) to the last `done` or `failed` status line, minus the time between `needs-decision` and `resolved` lines; the captain wait itself; the no-mistakes CI step |
-| `lines` | `files`, `added`, `deleted`, `migrations` (changed paths with a migration directory or name), and `areas` (top-level directories), from the run's own base and head, else the merge base with the base branch |
-| `complexity` | `estimated` and `type` from firstmate's dispatch estimate, `actual` from changed lines, and `error`, actual minus estimated (negative means overestimated) |
+| `tokens` | `input` (uncached), `output`, `cache_read`, `cache_write`, `source`, and `by_model` (the same counts per model); usage after the task's first launch, from the Claude transcripts of the task's worktree under the Claude root its launch used (the task's pinned account, else `CLAUDE_CONFIG_DIR`, else `~/.claude`; one usage per message id, each under its own model), or from every Codex session whose working directory is that worktree (under the task's recorded model); `null` for other harnesses |
+| `cost_usd_est` | Estimated dollars, only when `config/fleet-metrics-prices.json` prices every model in `tokens.by_model` (`{"<model>": {"input": n, "output": n, "cache_read": n, "cache_write": n}}`, dollars per million tokens), each model's usage at its own rate; there is no built-in price table |
+| `nm_rounds` | From the no-mistakes database, the task's own run (its project's repository, its branch, created after its first launch): `run`, `review_rounds` (rounds of the review step), `fix_rounds` (rounds of every step not triggered as `initial`), `reasons` (one entry per reported finding with only its `step`, `id`, `severity`, and `description` cut to 160 characters), `ci_wait_s`, and the run's `base_sha` and `head_sha` |
+| `work_s`, `captain_wait_s`, `ci_wait_s` | Seconds from the first launch (this incarnation's `task.dispatched` record, else its current launch) to the last `done` or `failed` status line, minus the captain wait; the captain wait itself, the time at least one `needs-decision` or `blocked` decision was open, closed by its `resolved` line or by the terminal line; the no-mistakes CI step |
+| `lines` | `files`, `added`, `deleted`, `migrations` (changed paths with a migration directory or name), and `areas` (top-level directories), from the run's own base and head, else the `metrics_range=` recorded in the task metadata when the PR was recorded as ready or the local branch landed, else the merge base with the base branch; `"not_applicable"` for a scout |
+| `complexity` | `estimated` and `type` from firstmate's dispatch estimate, `actual` from changed lines, and `error`, actual minus estimated (negative means overestimated); `actual` and `error` are `"not_applicable"` for a scout, which delivers no changes |
 | `pr`, `outcome` | The recorded PR URL, and the task's last terminal status word |
 | `closed_at` | Unix time of that last status line |
 
 Firstmate writes the dispatch estimate with `bin/fm-spawn.sh --complexity <S|M|L|XL>:<type>`, where `type` is `fix`, `feature`, `UI`, `infrastructure`, `API`, or `migration`; it is recorded as `complexity=` in the task metadata and a relaunch keeps it.
 The objective class is `S` up to 50 changed lines (added plus deleted), `M` up to 300, `L` up to 1000, and `XL` above that.
-`backfill` reads only `data/done-archive.md` and skips any task with a row already or whose `state/<task>.meta` still exists, since that task is live and teardown writes its row.
-Rows backfilled from the done archive carry only project, kind, and outcome, and `"backfilled": "archive"`.
 
 ## Limits
 
@@ -109,7 +107,7 @@ These are possible follow-ups, deliberately left out of this version:
 - whether a worker is currently working or idle, and when a turn ends; subscribe to the Herdr runtime's own `pane.agent_status_changed` events for that ([Push events and polling fallback](herdr-backend.md#push-events-and-polling-fallback));
 - sequence numbers and gap detection;
 - rotation and continuity across rotated files;
-- replay of events from before the ledger was turned on (summary rows can be backfilled, as above);
+- replay of events from before the ledger was turned on, including summary rows for tasks closed earlier;
 - secret scrubbing beyond what status lines already contain, and privacy guarantees stronger than those of `state/`.
 
 `bin/fm-fleet-ledger.sh`'s header owns the writer mechanics and lists every producer.

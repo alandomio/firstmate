@@ -172,6 +172,13 @@ if { [ -z "$PR_HEAD" ] || ! fm_dod_forge_head_is_named_head "$MODE"; } \
   exit 1
 fi
 
+# The fleet summary row's range for this ship (docs/fleet-ledger.md), taken
+# now because once the branch lands its own range can no longer be read.
+METRICS_RANGE=
+[ ! -e "${FM_CONFIG_OVERRIDE:-$FM_HOME/config}/fleet-ledger" ] \
+  || METRICS_RANGE=$(FM_HOME=$FM_HOME FM_STATE_OVERRIDE=$STATE "$SCRIPT_DIR/fm-fleet-metrics.sh" range "$ID" ${PR_HEAD:+"$PR_HEAD"} 2>/dev/null) \
+  || METRICS_RANGE=
+
 META_TMP=
 META_LOCK=
 META_LOCK_HELD=0
@@ -206,9 +213,11 @@ META_TMP=$(mktemp "$STATE/.fm-pr-meta.XXXXXX") || exit 1
 while IFS= read -r line || [ -n "$line" ]; do
   case "$line" in
     pr=*|pr_head=*) ;;
+    metrics_range=*) [ -n "$METRICS_RANGE" ] || printf '%s\n' "$line" >> "$META_TMP" || exit 1 ;;
     *) printf '%s\n' "$line" >> "$META_TMP" || exit 1 ;;
   esac
 done < "$META"
+[ -z "$METRICS_RANGE" ] || printf 'metrics_range=%s\n' "$METRICS_RANGE" >> "$META_TMP" || exit 1
 printf 'pr=%s\n' "$URL" >> "$META_TMP" || exit 1
 [ -z "$PR_HEAD" ] || printf 'pr_head=%s\n' "$PR_HEAD" >> "$META_TMP" || exit 1
 chmod 0600 "$META_TMP" || exit 1

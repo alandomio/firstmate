@@ -19,7 +19,8 @@
 #   bin/fm-merge-local.sh        merged ... local (a local-only landing)
 #   bin/fm-teardown.sh           cleaned_up
 #   bin/fm-fleet-metrics.sh      summary (the per-task close row; the members are
-#                                built there, this only wraps and appends them)
+#                                built there, this only wraps and appends them,
+#                                at most once per task incarnation)
 #
 # Usage:
 #   fm-fleet-ledger.sh dispatched <task> <kind> <project> <harness> <model>
@@ -230,7 +231,14 @@ case "$cmd" in
     ;;
   summary)
     capture_task "$2" || rc=1
-    append task.summary "$2" '$row' --argjson row "$3" || rc=1
+    # One row per task incarnation: a retried teardown finds the row it already
+    # wrote, and a new dispatch or cleanup of the same id starts a new incarnation.
+    if [ ! -f "$LEDGER" ] || ! jq -en --arg t "$2" 'reduce (inputs | select(.task == $t)) as $r (false;
+        if $r.event == "task.summary" then true
+        elif $r.event == "task.dispatched" or $r.event == "task.cleaned_up" then false
+        else . end)' "$LEDGER" >/dev/null 2>&1; then
+      append task.summary "$2" '$row' --argjson row "$3" || rc=1
+    fi
     ;;
   cleaned_up)
     capture_task "$2" || rc=1

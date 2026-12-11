@@ -135,6 +135,14 @@ case "$hold_status" in
     exit 1
     ;;
 esac
+# The fleet summary row's range (docs/fleet-ledger.md) is exactly what lands.
+if [ -e "${FM_CONFIG_OVERRIDE:-$FM_HOME/config}/fleet-ledger" ] \
+  && range=$(git -C "$PROJ" rev-parse "$DEFAULT" "$BRANCH" 2>/dev/null) \
+  && META_LOCK=$(fm_meta_lock_path "$META"); then
+  fm_lock_acquire_wait "$META_LOCK"
+  printf 'metrics_range=%s\n' "$(printf '%s' "$range" | tr '\n' ' ')" >> "$META" || true
+  fm_lock_release "$META_LOCK" || true
+fi
 merge_status=0
 git -C "$PROJ" merge --ff-only "$BRANCH" >/dev/null || merge_status=$?
 fm_lock_release "$MERGE_CONTROL_LOCK" || true
