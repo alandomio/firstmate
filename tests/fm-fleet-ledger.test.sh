@@ -110,7 +110,9 @@ test_flag_on_records_the_task_lifecycle() {
   jq -e -s 'all(.[]; .v == 1 and (.ts | type) == "number" and (.task | type) == "string")' \
     "$HOME_DIR/state/fleet-ledger.jsonl" >/dev/null \
     || fail "every record must carry v, ts, event, and task: $(cat "$HOME_DIR/state/fleet-ledger.jsonl")"
-  rows=$(ledger_rows '[.event, .task] + (del(.v, .ts, .event, .task) | to_entries | map(.value))')
+  # The close-time summary row (tests/fm-fleet-metrics.test.sh owns its members)
+  # is asserted here only by name and position.
+  rows=$(ledger_rows 'if .event == "task.summary" then [.event, .task] else [.event, .task] + (del(.v, .ts, .event, .task) | to_entries | map(.value)) end')
   assert_equals "$(cat <<EOF
 ["task.dispatched","$TASK","ship","sample","claude",null]
 ["task.status","$TASK","working",null," setup done"]
@@ -119,6 +121,7 @@ test_flag_on_records_the_task_lifecycle() {
 ["task.status","$TASK",null,null,"partial line without its newline finished"]
 ["task.status","$TASK","done",null," ready in branch"]
 ["task.merged","$TASK","local"]
+["task.summary","$TASK"]
 ["task.cleaned_up","$TASK"]
 EOF
 )" "$rows" "ledger rows"

@@ -18,6 +18,8 @@
 #   bin/fm-merge-outcome-lib.sh  merged ... pr (a recorded PR merge)
 #   bin/fm-merge-local.sh        merged ... local (a local-only landing)
 #   bin/fm-teardown.sh           cleaned_up
+#   bin/fm-fleet-metrics.sh      summary (the per-task close row; the members are
+#                                built there, this only wraps and appends them)
 #
 # Usage:
 #   fm-fleet-ledger.sh dispatched <task> <kind> <project> <harness> <model>
@@ -25,6 +27,7 @@
 #   fm-fleet-ledger.sh merged <task> pr <url>
 #   fm-fleet-ledger.sh merged <task> local
 #   fm-fleet-ledger.sh cleaned_up <task>
+#   fm-fleet-ledger.sh summary <task> <json-object>
 #   fm-fleet-ledger.sh capture
 #   fm-fleet-ledger.sh appended <config> <state>/<task>.status
 #
@@ -65,7 +68,7 @@ LOCK="$STATE/.fleet-ledger.lock"
 TEXT_MAX_CHARS=2000
 
 usage() {
-  echo "usage: fm-fleet-ledger.sh dispatched <task> <kind> <project> <harness> <model> | pr_ready <task> <url> | merged <task> pr <url> | merged <task> local | cleaned_up <task> | capture | appended <config> <state>/<task>.status" >&2
+  echo "usage: fm-fleet-ledger.sh dispatched <task> <kind> <project> <harness> <model> | pr_ready <task> <url> | merged <task> pr <url> | merged <task> local | cleaned_up <task> | summary <task> <json-object> | capture | appended <config> <state>/<task>.status" >&2
   exit 2
 }
 
@@ -82,6 +85,7 @@ case "$cmd" in
     case "$#:${3:-}" in 4:pr) [ -n "$4" ] || usage ;; 3:local) ;; *) usage ;; esac
     ;;
   cleaned_up) { [ "$#" -eq 2 ] && task_ok "$2"; } || usage ;;
+  summary) { [ "$#" -eq 3 ] && task_ok "$2" && printf '%s' "$3" | jq -e 'type == "object"' >/dev/null 2>&1; } || usage ;;
   capture) [ "$#" -eq 1 ] || usage ;;
   appended)
     [ "$#" -eq 3 ] && [ -n "$2" ] || usage
@@ -223,6 +227,10 @@ case "$cmd" in
     else
       append task.merged "$2" '{via: "local"}' || rc=1
     fi
+    ;;
+  summary)
+    capture_task "$2" || rc=1
+    append task.summary "$2" '$row' --argjson row "$3" || rc=1
     ;;
   cleaned_up)
     capture_task "$2" || rc=1

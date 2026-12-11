@@ -53,6 +53,7 @@ Record the resulting mode, `yolo` merge posture, and the one-line reason for any
 
 `docs/configuration.md` owns dispatch-profile and runtime-backend schemas, including a profile's optional opt-in per-turn advisor axis, `bin/fm-harness.sh` owns static resolution, and `bin/fm-spawn.sh` owns launch flags and validation.
 When dispatch profiles exist, consult them at every crewmate or scout intake and pass the resolved concrete profile required by `fm-spawn`.
+Estimate every ship or scout task's size at dispatch and pass it as `--complexity <S|M|L|XL>:<fix|feature|UI|infrastructure|API|migration>`; `docs/fleet-ledger.md` owns what the close-time summary row does with it.
 Routing precedence is an explicit per-task captain override, then the best-fit configured rule, then the configured default, then the static crewmate harness.
 Preserve malformed profile configuration as an actionable error rather than selecting around it.
 Firstmate alone resolves a matched profile array: when the matched rule or default is an array, load `quota-array-dispatch`; it owns every-candidate accounting, eligibility, reasoning-class, runway, and tie rules.
