@@ -126,7 +126,9 @@ test_nm_rounds_reasons_and_repo_scope() {
     "$(jq -c '[.nm_rounds.reasons[] | [.step, .id, .severity, (.description | length)]]' <<<"$row")" "each finding keeps id, severity, step and a 160-character description"
   assert_equals '["description","id","severity","step"]' "$(jq -c '.nm_rounds.reasons[0] | keys' <<<"$row")" "nothing else from the gate record"
   assert_equals 90 "$(jq -r .ci_wait_s <<<"$row")" "ci wait of the task's own project's run, not a newer run of the same branch elsewhere"
-  assert_equals 1 "$(jq -r .lines.files <<<"$row")" "lines come from the run's own base and head, not the merge base"
+  # The run's base is the previous push, so only y.php lies in its own range; the task changed 3 files.
+  assert_equals 3 "$(jq -r .lines.files <<<"$row")" "lines cover the whole task, not only the run's last push"
+  assert_equals '["cache_read","cache_write","input","output","source"]' "$(jq -c '.tokens | keys' <<<"$row")" "token counts only"
   # (10*10 + 20*50 + 30*1 + 40*12) / 1e6 from the fixture's prices and usage.
   assert_equals 0.00161 "$(jq -r .cost_usd_est <<<"$row")" "priced cost"
   pass "no-mistakes rounds, reasons, ci wait and cost come from the task's own run"
@@ -243,11 +245,14 @@ test_unlanded_run_does_not_override_landed_range() {
   assert_equals null "$(summaries "$h" | jq -c .nm_rounds)" "an abandoned run's rounds are not the task's"
   set_meta "$h" metrics_range "$base $later"
   set_meta "$h" spawn_gen s1790000000.2.1
-  sqlite3 "$h/nm/state.sqlite" "update runs set base_sha = '$landed'"
+  sqlite3 "$h/nm/state.sqlite" "update runs set head_sha = '$landed'"
   run_metrics "$h" record SW-1 || fail "record failed"
-  # The run's own range landed..later is z.php alone; the recorded range would give 3 files.
-  assert_equals 1 "$(summaries "$h" | tail -n1 | jq -r .lines.files)" "a run whose head landed is used"
-  pass "the run's range is used only when its head is the landed head"
+  assert_equals '[3,null]' "$(summaries "$h" | tail -n1 | jq -c '[.lines.files, .nm_rounds]')" "work added after a run is not credited with its validation"
+  set_meta "$h" spawn_gen s1790000000.3.1
+  sqlite3 "$h/nm/state.sqlite" "update runs set head_sha = '$later'"
+  run_metrics "$h" record SW-1 || fail "record failed"
+  assert_equals '[3,0]' "$(summaries "$h" | tail -n1 | jq -c '[.lines.files, .nm_rounds.review_rounds]')" "the run that validated the landed head is used"
+  pass "a run is credited only when it validated the landed head"
 }
 
 test_unbound_run_ignored_before_publication() {

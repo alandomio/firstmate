@@ -214,31 +214,27 @@ codex_tokens() { # <worktree> <start-epoch> <model>: JSON object or null
 }
 
 # The task's own run: its repository, its branch, created after its launch, and
-# the newest whose head is the task's verified head or an ancestor of it (a
-# gate's fix commits advance the branch past the run's head; an abandoned run's
-# head is not on the verified history). Run id, SHAs and CI wait stay inside
-# the collector; the row carries only the rounds and their reasons.
-nm_rounds() { # <git-dir> <project-dir> <branch> <start-epoch> <verified-head>: JSON object or null
-  local dir=$1 project=$2 branch=$3 start=$4 head=$5 db run='' id rhead ci shas
-  db=$(fm_nm_state_db "$dir")
+# validated at exactly the task's head (the gate moves a run's head along with
+# its fix commits), so neither an abandoned run nor one that work advanced past
+# is credited. The run's own base is not the task's: it is the previous push.
+nm_rounds() { # <git-dir> <project-dir> <branch> <start-epoch> <head>: JSON object (with ci_wait_s) or null
+  local project=$2 branch=$3 start=$4 head=$5 db run ci
+  db=$(fm_nm_state_db "$1")
   if [ ! -f "$db" ] || ! command -v sqlite3 >/dev/null 2>&1; then echo null; return 0; fi
   case "$branch" in ''|*[!A-Za-z0-9._/-]*) echo null; return 0 ;; esac
-  [ -n "$project" ] && [ -n "$head" ] || { echo null; return 0; }
+  case "$head" in ''|*[!0-9a-f]*) echo null; return 0 ;; esac
+  [ -n "$project" ] || { echo null; return 0; }
   case "${start:-0}" in *[!0-9]*) echo null; return 0 ;; esac
-  while read -r id rhead; do
-    [ -n "$rhead" ] || continue
-    if git -C "$dir" merge-base --is-ancestor "$rhead" "$head" 2>/dev/null; then run=$id; break; fi
-  done < <(sqlite3 -readonly -separator ' ' "$db" "select r.id, r.head_sha from runs r join repos p on p.id = r.repo_id where p.working_path = '${project//\'/\'\'}' and r.branch = '$branch' and r.created_at >= ${start:-0} order by r.created_at desc" 2>/dev/null)
-  case "$run" in ''|*[!A-Za-z0-9._-]*) echo null; return 0 ;; esac
-  shas=$(sqlite3 -readonly -separator ' ' "$db" "select base_sha, head_sha from runs where id='$run'" 2>/dev/null)
+  run=$(sqlite3 -readonly "$db" "select r.id from runs r join repos p on p.id = r.repo_id where p.working_path = '${project//\'/\'\'}' and r.branch = '$branch' and r.head_sha = '$head' and r.created_at >= ${start:-0} order by r.created_at desc limit 1" 2>/dev/null) || { echo null; return 0; }
+  [ -n "$run" ] || { echo null; return 0; }
   ci=$(sqlite3 -readonly "$db" "select coalesce(sum(duration_ms),0)/1000 from step_results where run_id='$run' and step_name='ci'" 2>/dev/null)
   case "$ci" in ''|*[!0-9]*) ci=null ;; esac
   # Each finding keeps its id, severity and step, and its description cut to 160
   # characters; nothing else leaves the gate's records.
   { sqlite3 -readonly -json "$db" "select sr.step_name as step, r.trigger_type as trigger, r.findings_json as findings from step_rounds r join step_results sr on sr.id = r.step_result_id where sr.run_id='$run' order by sr.step_order, r.round" 2>/dev/null; } \
-    | jq -sc --argjson ci "$ci" --arg shas "$shas" '
+    | jq -sc --argjson ci "$ci" '
     (.[0] // []) as $r
-    | { ci_wait_s: $ci, base_sha: ($shas | split(" ")[0]), head_sha: ($shas | split(" ")[1]),
+    | { ci_wait_s: $ci,
         review_rounds: ($r | map(select(.step == "review")) | length),
         fix_rounds: ($r | map(select(.trigger != "initial")) | length),
         reasons: [ $r[] | .step as $s | ((.findings // "null") | (try fromjson catch null) | .findings? // [])[]?
@@ -330,13 +326,11 @@ build_row() { # <task> <owned>; prints the JSON members for task.summary
   [ -n "$tokens" ] || tokens=null
   cost=$(price_cost "$tokens")
   [ -n "$cost" ] || cost=null
-  # The verified head: the recorded landed or PR head, else the owned
-  # worktree's current head.
+  # The task's head: the recorded landed or PR head, else the owned worktree's.
   recorded=$(grep '^metrics_range=' "$meta" 2>/dev/null | tail -n1 | cut -d= -f2-)
   landed=${recorded#* }
   [ -n "$recorded" ] || landed=$(meta_get "$meta" pr_head)
   [ -n "$landed" ] || [ "$owned" != 1 ] || landed=$(git -C "$wt" rev-parse --verify --quiet HEAD 2>/dev/null)
-  landed=$(git -C "$gitdir" rev-parse --verify --quiet "$landed^{commit}" 2>/dev/null) || landed=
   nm=$(nm_rounds "$gitdir" "$project" "$branch" "$start" "$landed")
   [ -n "$nm" ] || nm=null
   CI_WAIT_S=$(printf '%s' "$nm" | jq -c '.ci_wait_s // null' 2>/dev/null)
@@ -345,17 +339,11 @@ build_row() { # <task> <owned>; prints the JSON members for task.summary
   if [ "$kind" = scout ]; then
     lines='"not_applicable"'; actual='"not_applicable"'; err='"not_applicable"'
   elif [ "$kind" = ship ] && [ "$owned" = 1 ]; then
-    # The run's own range when its head is the verified head itself, else the
-    # range recorded when the ship reported ready or landed, else the worktree
-    # against its base: a landed branch reads empty there. The first range the
-    # worktree can resolve is used.
-    range=$(printf '%s' "$nm" | jq -r '"\(.base_sha) \(.head_sha)"' 2>/dev/null)
-    [ "${range#* }" = "$landed" ] || range=
-    for range in "$range" "$recorded" "$(work_range "$wt" "$base")"; do
-      [ -n "$range" ] || continue
-      lines=$(git_lines "$wt" "${range%% *}" "${range#* }")
-      [ "${lines:-null}" = null ] || break
-    done
+    # The range recorded when the ship reported ready or landed, else the
+    # task's head against its base.
+    range=$recorded
+    [ -n "$range" ] || range=$(work_range "$wt" "$base" "$landed")
+    lines=$(git_lines "$wt" "${range%% *}" "${range#* }")
     [ -n "$lines" ] || lines=null
     if [ "$lines" != null ]; then
       out_class=$(class_for_lines "$(printf '%s' "$lines" | jq '.added + .deleted')")
@@ -379,7 +367,7 @@ build_row() { # <task> <owned>; prints the JSON members for task.summary
     { ticket: $ticket, project: ($project | n), mode: ($mode | n), kind: ($kind | n),
       harness: ($harness | n), model: ($model | n), effort: ($effort | n),
       launch: ($launch | n),
-      tokens: $tokens, cost_usd_est: $cost,
+      tokens: ($tokens | del(.by_model)), cost_usd_est: $cost,
       nm_rounds: (if $nm == null then null else $nm | {review_rounds, fix_rounds, reasons} end),
       work_s: $work, ci_wait_s: $ci, captain_wait_s: $wait, closed_at: $end,
       lines: $lines,

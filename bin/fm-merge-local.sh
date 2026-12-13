@@ -135,21 +135,21 @@ case "$hold_status" in
     exit 1
     ;;
 esac
-# The fleet summary row's range (docs/fleet-ledger.md) is exactly what lands;
-# a repeat landing of an already landed branch keeps the range it recorded.
-if [ -e "${FM_CONFIG_OVERRIDE:-$FM_HOME/config}/fleet-ledger" ] \
-  && range=$(git -C "$PROJ" rev-parse "$DEFAULT" "$BRANCH" 2>/dev/null) \
-  && [ "${range%%$'\n'*}" != "${range#*$'\n'}" ] \
-  && META_LOCK=$(fm_meta_lock_path "$META"); then
-  fm_lock_acquire_wait "$META_LOCK"
-  printf 'metrics_range=%s\n' "$(printf '%s' "$range" | tr '\n' ' ')" >> "$META" || true
-  fm_lock_release "$META_LOCK" || true
-fi
+range=$(git -C "$PROJ" rev-parse "$DEFAULT" "$BRANCH" 2>/dev/null) || range=
 merge_status=0
 git -C "$PROJ" merge --ff-only "$BRANCH" >/dev/null || merge_status=$?
 fm_lock_release "$MERGE_CONTROL_LOCK" || true
 MERGE_CONTROL_LOCK=
 [ "$merge_status" -eq 0 ] || exit "$merge_status"
+# The fleet summary row's range (docs/fleet-ledger.md) is exactly what landed;
+# a repeat landing of an already landed branch keeps the range it recorded.
+if [ -e "${FM_CONFIG_OVERRIDE:-$FM_HOME/config}/fleet-ledger" ] \
+  && [ "${range%%$'\n'*}" != "${range#*$'\n'}" ] \
+  && META_LOCK=$(fm_meta_lock_path "$META"); then
+  fm_lock_acquire_wait "$META_LOCK"
+  printf 'metrics_range=%s\n' "${range/$'\n'/ }" >> "$META" || true
+  fm_lock_release "$META_LOCK" || true
+fi
 after=$(git -C "$PROJ" rev-parse --short "$DEFAULT")
 # Opt-in fleet activity ledger (docs/fleet-ledger.md); off costs one file test.
 [ ! -e "${FM_CONFIG_OVERRIDE:-$FM_HOME/config}/fleet-ledger" ] || FM_HOME=$FM_HOME FM_STATE_OVERRIDE=$STATE "$SCRIPT_DIR/fm-fleet-ledger.sh" merged "$ID" local || true

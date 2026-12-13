@@ -212,8 +212,7 @@ STATE_DEVICE=$(fm_pr_file_device "$STATE") || exit 1
 META_TMP=$(mktemp "$STATE/.fm-pr-meta.XXXXXX") || exit 1
 while IFS= read -r line || [ -n "$line" ]; do
   case "$line" in
-    pr=*|pr_head=*) ;;
-    metrics_range=*) [ -n "$METRICS_RANGE" ] || printf '%s\n' "$line" >> "$META_TMP" || exit 1 ;;
+    pr=*|pr_head=*|metrics_range=*) ;;
     *) printf '%s\n' "$line" >> "$META_TMP" || exit 1 ;;
   esac
 done < "$META"

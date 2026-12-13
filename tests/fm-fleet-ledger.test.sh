@@ -148,6 +148,41 @@ test_repeat_local_landing_keeps_the_landed_range() {
   pass "a repeated local landing does not erase the recorded range"
 }
 
+test_failed_local_landing_records_no_range() {
+  local out
+  make_case on-failed-merge on
+  out=$(in_home "$ROOT/bin/fm-spawn.sh" "$TASK" "$PROJ_DIR" --mode local-only --yolo off 2>&1) || fail "spawn failed: $out"
+  printf 'x\n' > "$WT_DIR/x.txt"
+  git -C "$WT_DIR" add x.txt
+  git -C "$WT_DIR" -c user.name=t -c user.email=t@example.invalid commit -qm x
+  printf 'done: ready in branch\n' >> "$HOME_DIR/state/$TASK.status"
+  : > "$PROJ_DIR/.git/index.lock"
+  out=$(in_home "$ROOT/bin/fm-merge-local.sh" "$TASK" 2>&1) && fail "the locked project must fail the merge"
+  assert_contains "$out" "index.lock" "the merge itself failed"
+  assert_no_grep 'metrics_range=' "$HOME_DIR/state/$TASK.meta" "a landing that failed recorded its range"
+  pass "a failed local landing records no landed range"
+}
+
+test_new_pr_head_drops_the_stale_range() {
+  local out pr_url=https://github.com/acme/sample/pull/11 head=1111111111111111111111111111111111111111 base
+  make_case on-stale-range on
+  # The forge names a head this copy has never fetched.
+  printf '#!/usr/bin/env bash\ncase "$*" in *headRefOid*) echo %s ;; *) exit 1 ;; esac\n' "$head" > "$FAKEBIN/gh"
+  chmod +x "$FAKEBIN/gh"
+  out=$(in_home "$ROOT/bin/fm-spawn.sh" "$TASK" "$PROJ_DIR" --mode no-mistakes --yolo off 2>&1) || fail "spawn failed: $out"
+  base=$(git -C "$WT_DIR" rev-parse HEAD)
+  printf 'x\n' > "$WT_DIR/x.txt"
+  git -C "$WT_DIR" add x.txt
+  git -C "$WT_DIR" -c user.name=t -c user.email=t@example.invalid commit -qm x
+  printf 'metrics_range=%s %s\n' "$base" "$(git -C "$WT_DIR" rev-parse HEAD)" >> "$HOME_DIR/state/$TASK.meta"
+  printf 'done: PR %s checks green\n' "$pr_url" >> "$HOME_DIR/state/$TASK.status"
+  out=$(in_home "$ROOT/bin/fm-pr-check.sh" "$TASK" "$pr_url" 2>&1) || fail "PR registration failed: $out"
+  assert_grep "pr_head=$head" "$HOME_DIR/state/$TASK.meta" "the new head was not recorded"
+  in_home "$ROOT/bin/fm-fleet-metrics.sh" record "$TASK" || fail "record failed"
+  assert_equals null "$(ledger_rows 'select(.event == "task.summary") | .lines')" "lines of a head this copy cannot read are unknown, not the old head's"
+  pass "registering a new PR head drops the range of the old one"
+}
+
 test_flag_on_records_a_pr_merge_once() {
   local pr_url=https://github.com/acme/sample/pull/7 rows
   make_case on-pr on
@@ -309,6 +344,8 @@ test_flag_off_writes_nothing() {
 
 test_flag_on_records_the_task_lifecycle
 test_repeat_local_landing_keeps_the_landed_range
+test_failed_local_landing_records_no_range
+test_new_pr_head_drops_the_stale_range
 test_flag_on_records_a_pr_merge_once
 test_flag_on_records_a_pr_registration
 test_worker_status_line_is_recorded_when_written
