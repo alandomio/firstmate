@@ -501,10 +501,32 @@ trap 'exit 1' HUP INT TERM
 
 # --- upload / download ----------------------------------------------------------
 
+# upload_root_ok: the upload mirrors data/ with --delete, so refuse a root that
+# would read as empty (a symlink) or that holds none of the files last synced.
+upload_root_ok() {
+  local line path recorded=0
+  if [ -L "$DATA" ]; then
+    printf 'fm-handoff: data/ is a symlink; refusing to upload (aws would read it as empty and delete the bucket copy)\n' >&2
+    return 1
+  fi
+  [ -f "$MANIFEST" ] || return 0
+  while IFS= read -r line; do
+    case "$line" in upload_id=*) continue ;; esac
+    path=${line:66}
+    [ "$path" != "${HANDOFF_LOG#"$DATA"/}" ] || continue
+    [ ! -f "$DATA/$path" ] || return 0
+    recorded=1
+  done < "$MANIFEST"
+  [ "$recorded" -eq 0 ] && return 0
+  printf 'fm-handoff: data/ holds none of the files of the last sync; refusing to upload over the bucket copy (if that is intended, remove %s)\n' "$MANIFEST" >&2
+  return 1
+}
+
 # upload <kind>: sync data/ up, then publish the last-upload record.
 UPLOADED_ID=
 upload() {
   local kind=$1 id at
+  upload_root_ok || return 1
   mkdir -p "$DATA" || return 1
   id="$(date -u +%Y%m%dT%H%M%SZ)-$CFG_MACHINE-$(random_token | cut -c1-6)"
   at=$(now_iso)
@@ -525,18 +547,30 @@ upload() {
 }
 
 prune_backups() {
-  local n
+  local d
   [ -d "$BACKUPS" ] || return 0
-  n=$(find "$BACKUPS" -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d ' ')
-  [ "$n" -gt "$BACKUPS_KEEP" ] || return 0
-  find "$BACKUPS" -mindepth 1 -maxdepth 1 -type d | sort | head -n $((n - BACKUPS_KEEP)) | while IFS= read -r d; do
-    rm -rf -- "$d"
-  done
+  # A copy left by a failed download may be the only one: it is never pruned.
+  # Newest first, so everything past the first BACKUPS_KEEP goes.
+  find "$BACKUPS" -mindepth 1 -maxdepth 1 -type d | sort -r \
+    | while IFS= read -r d; do [ -e "$d.failed" ] || printf '%s\n' "$d"; done \
+    | tail -n +$((BACKUPS_KEEP + 1)) \
+    | while IFS= read -r d; do rm -rf -- "$d"; done
 }
 
 # download: sync the bucket's data/ into a fresh staging dir, copy the current
 # data/ aside, then swap. Prints the saved copy's path in SAVED_COPY.
 SAVED_COPY=
+# unreplaceable_dirs <staging>: directories of data/ (the cwd) that a download
+# could not replace files in, such as root-owned ones left by containers.
+unreplaceable_dirs() {
+  exclude_tests
+  find . \( -type f -o -type l \) ${FIND_EXCLUDE[@]+"${FIND_EXCLUDE[@]}"} -exec sh -c \
+    'for f; do [ -w "${f%/*}" ] || printf "%s\n" "${f%/*}"; done' sh {} +
+  (cd "$1" && find . -type d) | while IFS= read -r d; do
+    [ ! -d "$d" ] || { [ -w "$d" ] && [ -O "$d" ]; } || printf '%s\n' "$d"
+  done
+}
+
 download() {
   local staging stamp
   stamp=$(date -u +%Y%m%dT%H%M%SZ)
@@ -554,9 +588,16 @@ download() {
   fi
   SAVED_COPY=
   if [ -d "$DATA" ]; then
-    SAVED_COPY="$BACKUPS/$stamp"
-    rm -rf -- "$SAVED_COPY"
-    mkdir -p "$SAVED_COPY" || return 1
+    local blocked
+    blocked=$(cd "$DATA" && unreplaceable_dirs "$staging") || { rm -rf -- "$staging"; return 1; }
+    if [ -n "$blocked" ]; then
+      printf 'fm-handoff: nothing in data/ was changed; these directories cannot be replaced (fix their ownership with sudo chown -R):\n' >&2
+      printf '%s\n' "$blocked" | sort -u | head -n 10 | sed 's/^/  /' >&2
+      rm -rf -- "$staging"
+      return 1
+    fi
+    SAVED_COPY=$(mktemp -d "$BACKUPS/$stamp.XXXXXX") || { rm -rf -- "$staging"; return 1; }
+    : > "$SAVED_COPY.failed" || { rm -rf -- "$staging"; return 1; }
     # Excluded paths are never copied, removed, or overwritten: they stay put.
     # Symlinks do not travel, so one stays unless the download has its path.
     if ! (
@@ -571,16 +612,21 @@ download() {
         && find . -mindepth 1 -depth -type d -empty -exec rmdir {} \;
     ); then
       rm -rf -- "$staging" "$staging.list"
+      printf 'fm-handoff: replacing data/ failed partway; the previous data/ is saved at %s\n' "$SAVED_COPY" >&2
       return 1
     fi
     rm -f -- "$staging.list"
   fi
   mkdir -p "$DATA" || return 1
   if ! cp -Rp "$staging/." "$DATA/"; then
-    [ -z "$SAVED_COPY" ] || cp -Rp "$SAVED_COPY/." "$DATA/"
+    if [ -n "$SAVED_COPY" ]; then
+      cp -Rp "$SAVED_COPY/." "$DATA/"
+      printf 'fm-handoff: copying the download into data/ failed; the previous data/ is saved at %s\n' "$SAVED_COPY" >&2
+    fi
     return 1
   fi
   rm -rf -- "$staging"
+  [ -z "$SAVED_COPY" ] || rm -f -- "$SAVED_COPY.failed"
   prune_backups
 }
 

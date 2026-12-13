@@ -1925,6 +1925,7 @@ When the bucket cannot be reached, a machine proceeds only if its own record say
 - `bin/fm-handoff.sh riprendi` is the return flow from EC2, only on the captain's explicit word for that occasion: it lists the EC2 home's in-flight tasks, runs `consegna` there through SSM, runs `prendi` here, and stops the instance.
 
 No command overwrites unuploaded local `data/` changes silently.
+An upload is refused when `data/` is a symlink or holds none of the last synced files, and a download is refused before changing anything when a directory in `data/` is not replaceable; a copy left by a failed download is never pruned.
 `prendi` refuses over them until `--replace-local`, and every download first copies the previous `data/` under `state/handoff-backups/`, so wanted changes can be merged back by hand; `bin/fm-handoff.sh diff` lists them and compares with the bucket copy.
 After taking the helm, rerun `bin/fm-session-start.sh` so the session acquires the lock.
 

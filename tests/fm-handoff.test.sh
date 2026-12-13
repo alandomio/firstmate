@@ -235,6 +235,52 @@ test_excludes_and_a_large_manifest() {
   pass "excluded paths and symlinks stay local and a large manifest still shows changes"
 }
 
+test_upload_refuses_a_root_that_would_empty_the_bucket() {
+  local a out object
+  reset_bucket
+  a=$(new_home root-laptop laptop)
+  echo keep > "$a/data/backlog.md"
+  hf "$a" prendi >/dev/null || fail "prendi should seed the bucket"
+  object="$S3ROOT/fm-test-bucket/firstmate/data/backlog.md"
+  mv "$a/data" "$a/real-data"
+  ln -s "$a/real-data" "$a/data"
+  out=$(hf "$a" backup 2>&1) && fail "a symlinked data/ must not upload"
+  assert_contains "$out" "data/ is a symlink" "the symlink refusal should say why"
+  rm "$a/data"
+  out=$(hf "$a" consegna 2>&1) && fail "a data/ without the synced files must not upload"
+  assert_contains "$out" "holds none of the files of the last sync" "the empty-tree refusal should say why"
+  [ -f "$object" ] || fail "a refused upload emptied the bucket"
+  pass "an upload that would empty the bucket is refused"
+}
+
+test_download_never_loses_the_saved_copy() {
+  local a b out
+  reset_bucket
+  a=$(new_home dl-laptop laptop 'exclude=*.apk')
+  b=$(new_home dl-ec2 ec2 'exclude=*.apk')
+  mkdir -p "$a/data/ro"
+  echo one > "$a/data/ro/f"
+  echo file > "$a/data/swap"
+  hf "$a" prendi >/dev/null || fail "prendi should seed the bucket"
+  hf "$a" consegna >/dev/null || fail "consegna should hand over"
+  mkdir -p "$b/data/ro"
+  echo only-here > "$b/data/mine"
+  echo old > "$b/data/ro/f"
+  chmod a-w "$b/data/ro"
+  out=$(FM_HANDOFF_BACKUPS_KEEP=1 hf "$b" prendi --replace-local 2>&1) && fail "a read-only directory must stop the download"
+  chmod u+w "$b/data/ro"
+  assert_contains "$out" "nothing in data/ was changed" "the refusal should say nothing changed"
+  [ -f "$b/data/mine" ] || fail "a refused download removed local files"
+  mkdir "$b/data/swap"
+  echo x > "$b/data/swap/x.apk"
+  out=$(FM_HANDOFF_BACKUPS_KEEP=1 hf "$b" prendi --replace-local 2>&1) && fail "a download that cannot be copied in must fail"
+  assert_contains "$out" "the previous data/ is saved at" "a failed download should name the saved copy"
+  rm -rf "$b/data/swap"
+  FM_HANDOFF_BACKUPS_KEEP=1 hf "$b" prendi --replace-local >/dev/null || fail "the rerun should succeed"
+  [ -n "$(find "$b/state/handoff-backups" -name mine)" ] || fail "the only copy of an unuploaded file was pruned"
+  pass "a failed download keeps data/ or its saved copy"
+}
+
 test_disabled_changes_nothing() {
   local home out
   home="$TMP_ROOT/plain"
@@ -695,6 +741,8 @@ test_session_start_fails_closed_when_gate_cannot_decide() {
 
 test_disabled_changes_nothing
 test_excludes_and_a_large_manifest
+test_upload_refuses_a_root_that_would_empty_the_bucket
+test_download_never_loses_the_saved_copy
 test_first_prendi_seeds_empty_bucket_and_gate_allows
 test_consegna_prendi_moves_data_and_foreign_lease_is_read_only
 test_consegna_refuses_in_flight_unless_leave_and_records_backlog
