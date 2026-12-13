@@ -1,0 +1,21 @@
+ok - record writes one summary row with unknowns kept null
+ok - the summary row is appended once per task incarnation
+ok - no-mistakes rounds, reasons, ci wait and cost come from the task's own run
+ok - mixed-model usage is priced per model
+ok - a consumed usage category without a rate makes the cost unknown
+ok - a pinned Claude account's transcripts are read
+ok - Codex usage sums every session of the worktree after the launch
+ok - overlapping decisions and a terminal close are timed once
+ok - a landed branch is measured from the range recorded when it was ready
+ok - a run is credited only when it validated the landed head
+ok - an unpublished ship binds its run to the worktree's current head
+ok - an untimed or missing terminal line leaves the times unknown
+ok - a rename is one file whose old and new paths both count
+ok - a records-only close summarizes the task without reading its reassigned worktree
+ok - a scout's lines and estimate error are not applicable
+ok - flag off writes nothing
+ok - a relaunch keeps the first launch as the window start
+ok - an earlier incarnation's dispatch is not this task's launch
+ok - only ABC-123 ids are tickets
+ok - the complexity grammar is enforced by the checker and by spawn
+exit=0

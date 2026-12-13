@@ -1,0 +1,267 @@
+[
+  {
+    "v": 1,
+    "ts": 1797151540,
+    "event": "task.summary",
+    "task": "SW-504",
+    "ticket": "SW-504",
+    "project": "shop",
+    "mode": "local-only",
+    "kind": "ship",
+    "harness": "claude",
+    "model": "haiku",
+    "effort": "low",
+    "launch": "s1797151308.2744097.7804",
+    "tokens": {
+      "source": "claude-transcripts",
+      "input": 12,
+      "output": 2512,
+      "cache_read": 207778,
+      "cache_write": 33903
+    },
+    "cost_usd_est": 0.07572855,
+    "nm_rounds": null,
+    "work_s": 210,
+    "ci_wait_s": null,
+    "captain_wait_s": 0,
+    "lines": {
+      "files": 1,
+      "added": 80,
+      "deleted": 0,
+      "migrations": 0,
+      "areas": [
+        "api"
+      ]
+    },
+    "complexity": {
+      "estimated": "S",
+      "type": "API",
+      "actual": "M",
+      "error": 1
+    },
+    "outcome": "failed"
+  },
+  {
+    "v": 1,
+    "ts": 1797151559,
+    "event": "task.summary",
+    "task": "SW-503",
+    "ticket": "SW-503",
+    "project": "shop",
+    "mode": "no-mistakes",
+    "kind": "ship",
+    "harness": "claude",
+    "model": "haiku",
+    "effort": "low",
+    "launch": "s1797151294.2734758.22650",
+    "tokens": {
+      "source": "claude-transcripts",
+      "input": 14,
+      "output": 3438,
+      "cache_read": 246943,
+      "cache_write": 35567
+    },
+    "cost_usd_est": 0.08635705,
+    "nm_rounds": {
+      "review_rounds": 2,
+      "fix_rounds": 2,
+      "reasons": [
+        {
+          "step": "review",
+          "id": "real-label",
+          "severity": "warning",
+          "description": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        },
+        {
+          "step": "test",
+          "id": "real-404",
+          "severity": "error",
+          "description": "page 404"
+        }
+      ]
+    },
+    "work_s": 227,
+    "ci_wait_s": 42,
+    "captain_wait_s": 0,
+    "lines": {
+      "files": 1,
+      "added": 12,
+      "deleted": 0,
+      "migrations": 0,
+      "areas": [
+        "web"
+      ]
+    },
+    "complexity": {
+      "estimated": "S",
+      "type": "UI",
+      "actual": "S",
+      "error": 0
+    },
+    "outcome": "done"
+  },
+  {
+    "v": 1,
+    "ts": 1797151570,
+    "event": "task.summary",
+    "task": "SW-502",
+    "ticket": "SW-502",
+    "project": "shop",
+    "mode": null,
+    "kind": "scout",
+    "harness": "codex",
+    "model": "gpt-6.2-sol",
+    "effort": "low",
+    "launch": "s1797151285.2724098.5938",
+    "tokens": {
+      "source": "codex-sessions",
+      "input": 43211,
+      "output": 1052,
+      "cache_read": 119936,
+      "cache_write": 0
+    },
+    "cost_usd_est": 0.1209292,
+    "nm_rounds": null,
+    "work_s": 179,
+    "ci_wait_s": null,
+    "captain_wait_s": 0,
+    "lines": "not_applicable",
+    "complexity": {
+      "estimated": "S",
+      "type": "infrastructure",
+      "actual": "not_applicable",
+      "error": "not_applicable"
+    },
+    "outcome": "done"
+  },
+  {
+    "v": 1,
+    "ts": 1797151594,
+    "event": "task.summary",
+    "task": "SW-501",
+    "ticket": "SW-501",
+    "project": "shop",
+    "mode": "local-only",
+    "kind": "ship",
+    "harness": "claude",
+    "model": "haiku",
+    "effort": "low",
+    "launch": "s1797151272.2714023.16682",
+    "tokens": {
+      "source": "claude-transcripts",
+      "input": 34,
+      "output": 6735,
+      "cache_read": 674860,
+      "cache_write": 70961
+    },
+    "cost_usd_est": 0.26439134999999997,
+    "nm_rounds": null,
+    "work_s": 242,
+    "ci_wait_s": null,
+    "captain_wait_s": 47,
+    "lines": {
+      "files": 2,
+      "added": 61,
+      "deleted": 0,
+      "migrations": 1,
+      "areas": [
+        "db",
+        "src"
+      ]
+    },
+    "complexity": {
+      "estimated": "L",
+      "type": "feature",
+      "actual": "M",
+      "error": -1
+    },
+    "outcome": "done"
+  },
+  {
+    "v": 1,
+    "ts": 1797151677,
+    "event": "task.summary",
+    "task": "SW-506",
+    "ticket": "SW-506",
+    "project": "shop",
+    "mode": "local-only",
+    "kind": "ship",
+    "harness": "claude",
+    "model": "haiku",
+    "effort": "low",
+    "launch": "s1797151622.2958096.14389",
+    "tokens": null,
+    "cost_usd_est": null,
+    "nm_rounds": null,
+    "work_s": null,
+    "ci_wait_s": null,
+    "captain_wait_s": null,
+    "lines": null,
+    "complexity": {
+      "estimated": "M",
+      "type": "API",
+      "actual": null,
+      "error": null
+    },
+    "outcome": null
+  },
+  {
+    "v": 1,
+    "ts": 1797151682,
+    "event": "task.summary",
+    "task": "SW-507",
+    "ticket": "SW-507",
+    "project": "shop",
+    "mode": "no-mistakes",
+    "kind": "ship",
+    "harness": "claude",
+    "model": "haiku",
+    "effort": "low",
+    "launch": "s1797151633.2966954.30260",
+    "tokens": {
+      "source": "claude-transcripts",
+      "input": 10,
+      "output": 2457,
+      "cache_read": 166243,
+      "cache_write": 30615
+    },
+    "cost_usd_est": 0.06718805,
+    "nm_rounds": {
+      "review_rounds": 2,
+      "fix_rounds": 2,
+      "reasons": [
+        {
+          "step": "review",
+          "id": "unpublished-label",
+          "severity": "warning",
+          "description": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        },
+        {
+          "step": "test",
+          "id": "unpublished-404",
+          "severity": "error",
+          "description": "page 404"
+        }
+      ]
+    },
+    "work_s": 26,
+    "ci_wait_s": 7,
+    "captain_wait_s": 0,
+    "lines": {
+      "files": 1,
+      "added": 400,
+      "deleted": 0,
+      "migrations": 0,
+      "areas": [
+        "infra"
+      ]
+    },
+    "complexity": {
+      "estimated": "S",
+      "type": "infrastructure",
+      "actual": "L",
+      "error": 2
+    },
+    "outcome": "failed"
+  }
+]

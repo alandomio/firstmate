@@ -1,0 +1,32 @@
+== SW-507: worktree before teardown
+0b0d549 SW-507 api
+ api/v507.txt | 80 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 80 insertions(+)
+fm-fleet-metrics range just before teardown: 62475e40f767c073c48677d5547ba6bf616a191c 0b0d5493dba420a36341857b2c9e763fc7ecdbf5
+$ bin/fm-teardown.sh SW-507 --force 2>&1 | grep -E 'reaping|complete'
+teardown: reaping leaked worktree process(es) for SW-507: 1384629 1386940 1394922
+teardown SW-507 complete (window primary:fm-SW-507, worktree /tmp/fm-lab.t6nHJY/pool/.treehouse/shop-10a008/1/shop)
+[exit 0]
+reflog:
+77eabf4 HEAD@{2026-12-13 09:21:53 +0100}: checkout: moving from 0b0d5493dba420a36341857b2c9e763fc7ecdbf5 to main
+0b0d549 HEAD@{2026-12-13 09:21:53 +0100}: checkout: moving from fm/SW-507 to HEAD
+0b0d549 HEAD@{2026-12-13 09:21:46 +0100}: commit: SW-507 api
+62475e4 HEAD@{2026-12-13 09:21:46 +0100}: checkout: moving from 62475e40f767c073c48677d5547ba6bf616a191c to fm/SW-507
+recorded row:
+{"at":"2026-12-13T08:21:55Z","lines":{"files":2,"added":61,"deleted":0,"migrations":1,"areas":["db","src"]},"complexity":{"estimated":"M","type":"API","actual":"M","error":0}}
+== SW-508: worktree before teardown
+bd2376a SW-508 api
+ api/v508.txt | 80 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 80 insertions(+)
+fm-fleet-metrics range just before teardown: 62475e40f767c073c48677d5547ba6bf616a191c bd2376aad3d03a7195553cb438d4bdabf2b9eebe
+$ bin/fm-teardown.sh SW-508 --force 2>&1 | grep -E 'reaping|complete'
+teardown: reaping leaked worktree process(es) for SW-508: 1399783 1404148 1418993
+teardown SW-508 complete (window primary:fm-SW-508, worktree /tmp/fm-lab.t6nHJY/pool/.treehouse/shop-10a008/1/shop)
+[exit 0]
+reflog:
+77eabf4 HEAD@{2026-12-13 09:22:14 +0100}: checkout: moving from bd2376aad3d03a7195553cb438d4bdabf2b9eebe to main
+bd2376a HEAD@{2026-12-13 09:22:14 +0100}: checkout: moving from fm/SW-508 to HEAD
+bd2376a HEAD@{2026-12-13 09:22:05 +0100}: commit: SW-508 api
+62475e4 HEAD@{2026-12-13 09:22:05 +0100}: checkout: moving from 62475e40f767c073c48677d5547ba6bf616a191c to fm/SW-508
+recorded row:
+{"at":"2026-12-13T08:22:16Z","lines":{"files":2,"added":61,"deleted":0,"migrations":1,"areas":["db","src"]},"complexity":{"estimated":"M","type":"API","actual":"M","error":0}}

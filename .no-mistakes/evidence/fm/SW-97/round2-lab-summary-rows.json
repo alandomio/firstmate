@@ -1,0 +1,281 @@
+{
+  "v": 1,
+  "ts": 1797149916,
+  "event": "task.summary",
+  "task": "SW-503",
+  "ticket": "SW-503",
+  "project": "shop",
+  "mode": "no-mistakes",
+  "kind": "ship",
+  "harness": "claude",
+  "model": "haiku",
+  "effort": "low",
+  "launch": "s1797149554.1021200.4890",
+  "tokens": {
+    "source": "claude-transcripts",
+    "input": 10,
+    "output": 2262,
+    "cache_read": 163340,
+    "cache_write": 33691
+  },
+  "cost_usd_est": 0.06976775,
+  "nm_rounds": {
+    "review_rounds": 2,
+    "fix_rounds": 1,
+    "reasons": [
+      {
+        "step": "review",
+        "id": "footer-newline",
+        "severity": "warning",
+        "description": "The footer has no trailing newline."
+      }
+    ]
+  },
+  "work_s": 332,
+  "ci_wait_s": 75,
+  "captain_wait_s": 0,
+  "lines": {
+    "files": 1,
+    "added": 1,
+    "deleted": 0,
+    "migrations": 0,
+    "areas": [
+      "src"
+    ]
+  },
+  "complexity": {
+    "estimated": "S",
+    "type": "UI",
+    "actual": "S",
+    "error": 0
+  },
+  "outcome": "done"
+}
+{
+  "v": 1,
+  "ts": 1797149927,
+  "event": "task.summary",
+  "task": "SW-502",
+  "ticket": "SW-502",
+  "project": "shop",
+  "mode": null,
+  "kind": "scout",
+  "harness": "codex",
+  "model": "default",
+  "effort": "low",
+  "launch": "s1797149549.1018463.9714",
+  "tokens": {
+    "source": "codex-sessions",
+    "input": 11656,
+    "output": 731,
+    "cache_read": 89344,
+    "cache_write": 0
+  },
+  "cost_usd_est": null,
+  "nm_rounds": null,
+  "work_s": 216,
+  "ci_wait_s": null,
+  "captain_wait_s": 0,
+  "lines": "not_applicable",
+  "complexity": {
+    "estimated": "S",
+    "type": "infrastructure",
+    "actual": "not_applicable",
+    "error": "not_applicable"
+  },
+  "outcome": "done"
+}
+{
+  "v": 1,
+  "ts": 1797149937,
+  "event": "task.summary",
+  "task": "SW-504",
+  "ticket": "SW-504",
+  "project": "shop",
+  "mode": "local-only",
+  "kind": "ship",
+  "harness": "claude",
+  "model": "haiku",
+  "effort": "low",
+  "launch": "s1797149564.1025439.20241",
+  "tokens": {
+    "source": "claude-transcripts",
+    "input": 10,
+    "output": 1931,
+    "cache_read": 156466,
+    "cache_write": 31114
+  },
+  "cost_usd_est": 0.0642041,
+  "nm_rounds": null,
+  "work_s": 322,
+  "ci_wait_s": null,
+  "captain_wait_s": 0,
+  "lines": {
+    "files": 0,
+    "added": 0,
+    "deleted": 0,
+    "migrations": 0,
+    "areas": []
+  },
+  "complexity": {
+    "estimated": "M",
+    "type": "API",
+    "actual": "S",
+    "error": -1
+  },
+  "outcome": "failed"
+}
+{
+  "v": 1,
+  "ts": 1797149969,
+  "event": "task.summary",
+  "task": "SW-501",
+  "ticket": "SW-501",
+  "project": "shop",
+  "mode": "local-only",
+  "kind": "ship",
+  "harness": "claude",
+  "model": "haiku",
+  "effort": "low",
+  "launch": "s1797149540.1006336.31639",
+  "tokens": {
+    "source": "claude-transcripts",
+    "input": 32,
+    "output": 5156,
+    "cache_read": 523410,
+    "cache_write": 64195
+  },
+  "cost_usd_est": 0.23468545000000002,
+  "nm_rounds": null,
+  "work_s": 344,
+  "ci_wait_s": null,
+  "captain_wait_s": 41,
+  "lines": {
+    "files": 2,
+    "added": 61,
+    "deleted": 0,
+    "migrations": 1,
+    "areas": [
+      "db",
+      "src"
+    ]
+  },
+  "complexity": {
+    "estimated": "L",
+    "type": "feature",
+    "actual": "M",
+    "error": -1
+  },
+  "outcome": "done"
+}
+{
+  "v": 1,
+  "ts": 1797150044,
+  "event": "task.summary",
+  "task": "SW-506",
+  "ticket": "SW-506",
+  "project": "shop",
+  "mode": "local-only",
+  "kind": "ship",
+  "harness": "claude",
+  "model": "haiku",
+  "effort": "low",
+  "launch": "s1797150024.1334852.32564",
+  "tokens": null,
+  "cost_usd_est": null,
+  "nm_rounds": null,
+  "work_s": null,
+  "ci_wait_s": null,
+  "captain_wait_s": null,
+  "lines": {
+    "files": 2,
+    "added": 61,
+    "deleted": 0,
+    "migrations": 1,
+    "areas": [
+      "db",
+      "src"
+    ]
+  },
+  "complexity": {
+    "estimated": "M",
+    "type": "API",
+    "actual": "M",
+    "error": 0
+  },
+  "outcome": null
+}
+{
+  "v": 1,
+  "ts": 1797150115,
+  "event": "task.summary",
+  "task": "SW-507",
+  "ticket": "SW-507",
+  "project": "shop",
+  "mode": "local-only",
+  "kind": "ship",
+  "harness": "claude",
+  "model": "haiku",
+  "effort": "low",
+  "launch": "s1797150101.1383561.17736",
+  "tokens": null,
+  "cost_usd_est": null,
+  "nm_rounds": null,
+  "work_s": null,
+  "ci_wait_s": null,
+  "captain_wait_s": null,
+  "lines": {
+    "files": 2,
+    "added": 61,
+    "deleted": 0,
+    "migrations": 1,
+    "areas": [
+      "db",
+      "src"
+    ]
+  },
+  "complexity": {
+    "estimated": "M",
+    "type": "API",
+    "actual": "M",
+    "error": 0
+  },
+  "outcome": null
+}
+{
+  "v": 1,
+  "ts": 1797150136,
+  "event": "task.summary",
+  "task": "SW-508",
+  "ticket": "SW-508",
+  "project": "shop",
+  "mode": "local-only",
+  "kind": "ship",
+  "harness": "claude",
+  "model": "haiku",
+  "effort": "low",
+  "launch": "s1797150120.1398478.26906",
+  "tokens": null,
+  "cost_usd_est": null,
+  "nm_rounds": null,
+  "work_s": null,
+  "ci_wait_s": null,
+  "captain_wait_s": null,
+  "lines": {
+    "files": 2,
+    "added": 61,
+    "deleted": 0,
+    "migrations": 1,
+    "areas": [
+      "db",
+      "src"
+    ]
+  },
+  "complexity": {
+    "estimated": "M",
+    "type": "API",
+    "actual": "M",
+    "error": 0
+  },
+  "outcome": null
+}

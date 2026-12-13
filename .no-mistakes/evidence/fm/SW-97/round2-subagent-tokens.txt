@@ -1,0 +1,7 @@
+SW-501: real Claude worker (haiku) that launched one real subagent on another model (sonnet).
+Row recorded by teardown:
+{"tokens":{"source":"claude-transcripts","input":32,"output":5156,"cache_read":523410,"cache_write":64195},"cost_usd_est":0.23468545000000002}
+Independent Python count of the session files [input, output, cache_read, cache_write], one usage per message id:
+main session       claude-haiku-5-5   13 messages  [28, 4947, 498994, 36472]
+subagents/agent-*  claude-sonnet-5-5   2 messages  [4, 209, 24416, 27723]
+TOTAL              [32, 5156, 523410, 64195]  cost at lab prices per model: 0.2346855

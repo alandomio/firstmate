@@ -1,0 +1,14 @@
+SW-501 row recorded by teardown:
+{"tokens":{"source":"claude-transcripts","input":38,"output":6350,"cache_read":714172,"cache_write":47340},"cost_usd_est":0.1623802}
+
+Independent count of the same worker session's transcripts (one usage per message id):
+top-level transcripts : (18, ['claude-haiku-5-5'], {'input_tokens': {'first': 38, 'max': 38}, 'output_tokens': {'first': 6350, 'max': 6350}, 'cache_read_input_tokens': {'first': 714172, 'max': 714172}, 'cache_creation_input_tokens': {'first': 47340, 'max': 47340}})
+incl. subagent files  : (20, ['claude-haiku-5-5'], {'input_tokens': {'first': 42, 'max': 42}, 'output_tokens': {'first': 6657, 'max': 6657}, 'cache_read_input_tokens': {'first': 738622, 'max': 738622}, 'cache_creation_input_tokens': {'first': 74788, 'max': 74788}})
+subagent files only   : (2, ['claude-haiku-5-5'], {'input_tokens': {'first': 4, 'max': 4}, 'output_tokens': {'first': 307, 'max': 307}, 'cache_read_input_tokens': {'first': 24450, 'max': 24450}, 'cache_creation_input_tokens': {'first': 27448, 'max': 27448}})
+
+Files:
+./5dcaf1de-e02f-4fcb-aaf3-e4ee7998d2ba.jsonl
+./5dcaf1de-e02f-4fcb-aaf3-e4ee7998d2ba/subagents/agent-ad834347116ea2a33.jsonl
+
+Collector: find "$dir" -maxdepth 1 -name '*.jsonl'
+cost incl. subagent at the lab prices: 0.20067420000000002

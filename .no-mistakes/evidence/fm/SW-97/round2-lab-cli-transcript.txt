@@ -1,0 +1,154 @@
+$ env | grep -E "^(FM_|NM_|TMUX|NO_MIS|CLAUDE)"; pwd; git rev-parse HEAD; for i in "SW-501 shop --mode local-only" "SW-502 shop --scout" "SW-503 shop --mode no-mistakes" "SW-504 shop --mode local-only" "SW-505 shop --mode local-only"; do bin/fm-brief.sh $i | head -1; done
+TMUX=/tmp/fm-lab.t6nHJY/tmux/tmux-1000/fm-lab,996137,0
+NM_HOME=/tmp/fm-lab.t6nHJY/nm
+TMUX_TMPDIR=/tmp/fm-lab.t6nHJY/tmux
+TMUX_PANE=%0
+FM_HOME=/tmp/fm-lab.t6nHJY
+{run-worktree}
+31f17ef8b367788d66e33900eee9299121dc6e4d
+scaffolded: /tmp/fm-lab.t6nHJY/data/SW-501/brief.md (ship, mode=local-only; replace {TASK}, {FIRSTMATE_SPEC}, {RECALL_FOUND}, {RECALL_CHANGED})
+scaffolded: /tmp/fm-lab.t6nHJY/data/SW-502/brief.md (scout; replace {TASK}, {FIRSTMATE_SPEC}, {RECALL_FOUND}, {RECALL_CHANGED})
+scaffolded: /tmp/fm-lab.t6nHJY/data/SW-503/brief.md (ship, mode=no-mistakes; replace {TASK}, {FIRSTMATE_SPEC}, {RECALL_FOUND}, {RECALL_CHANGED})
+scaffolded: /tmp/fm-lab.t6nHJY/data/SW-504/brief.md (ship, mode=local-only; replace {TASK}, {FIRSTMATE_SPEC}, {RECALL_FOUND}, {RECALL_CHANGED})
+scaffolded: /tmp/fm-lab.t6nHJY/data/SW-505/brief.md (ship, mode=local-only; replace {TASK}, {FIRSTMATE_SPEC}, {RECALL_FOUND}, {RECALL_CHANGED})
+[exit 0]
+
+$ bin/fm-spawn.sh SW-501 $LAB/projects/shop --mode local-only --yolo off --complexity=huge:fix
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /tmp/fm-lab.t6nHJY
+error: --complexity must start with S, M, L or XL then ':' and a type (got 'huge:fix')
+[exit 1]
+
+$ bin/fm-spawn.sh SW-501 $LAB/projects/shop --mode local-only --yolo off --complexity=M:chore
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /tmp/fm-lab.t6nHJY
+error: --complexity type must be one of fix, feature, UI, infrastructure, API, migration (got 'chore')
+[exit 1]
+
+$ bin/fm-spawn.sh SW-501 $LAB/projects/shop --mode local-only --yolo off --complexity=
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /tmp/fm-lab.t6nHJY
+error: --complexity requires a non-empty value
+[exit 1]
+
+$ bin/fm-spawn.sh SW-501=$LAB/projects/shop SW-502=$LAB/projects/shop --scout --complexity M:fix; ls $LAB/state
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /tmp/fm-lab.t6nHJY
+error: --complexity is a per-task estimate; spawn each task on its own with its own --complexity instead of a batch
+[exit 0]
+
+$ bin/fm-spawn.sh SW-501 $LAB/projects/shop --mode local-only --yolo off --harness claude --model haiku --effort low --complexity L:feature; grep -E '^(complexity|model|effort|spawn_gen)=' $LAB/state/SW-501.meta
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /tmp/fm-lab.t6nHJY
+notice: SW-501 ships mode=local-only while the standing posture for shop is no-mistakes - less rigor than the captain's standing posture; proceed only on a current explicit captain instruction or an intake judgment you can state
+spawned SW-501 harness=claude kind=ship mode=local-only yolo=off window=primary:fm-SW-501 worktree=/tmp/fm-lab.t6nHJY/pool/.treehouse/shop-10a008/1/shop
+model=haiku
+effort=low
+complexity=L:feature
+spawn_gen=s1797149540.1006336.31639
+[exit 0]
+
+$ bin/fm-spawn.sh SW-502 $LAB/projects/shop --scout --harness codex --effort low --complexity S:infrastructure 2>&1 | tail -1
+spawned SW-502 harness=codex kind=scout window=primary:fm-SW-502 worktree=/tmp/fm-lab.t6nHJY/pool/.treehouse/shop-10a008/2/shop
+[exit 0]
+
+$ bin/fm-spawn.sh SW-503 $LAB/projects/shop --mode no-mistakes --yolo off --harness claude --model haiku --effort low --complexity S:UI 2>&1 | tail -1
+spawned SW-503 harness=claude kind=ship mode=no-mistakes yolo=off window=primary:fm-SW-503 worktree=/tmp/fm-lab.t6nHJY/pool/.treehouse/shop-10a008/3/shop
+[exit 0]
+
+$ bin/fm-spawn.sh SW-504 $LAB/projects/shop --mode local-only --yolo off --harness claude --model haiku --effort low --complexity M:API 2>&1 | tail -1
+spawned SW-504 harness=claude kind=ship mode=local-only yolo=off window=primary:fm-SW-504 worktree=/tmp/fm-lab.t6nHJY/pool/.treehouse/shop-10a008/4/shop
+[exit 0]
+
+$ bin/fm-send.sh SW-501 "Use hello. Go on with steps 2 to 5."
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /tmp/fm-lab.t6nHJY
+WARNING: watcher still down (same stale episode; last beat: never, grace 300s) - full banner already printed this episode.
+[exit 0]
+
+$ bash $LAB/mkdb.sh
+[exit 0]
+
+$ PATH=$LAB/stub:$PATH bin/fm-pr-check.sh SW-503 https://github.com/acme/shop/pull/5; grep -E "^(pr|pr_head|metrics_range)=" $LAB/state/SW-503.meta
+WARNING: watcher still down (same stale episode; last beat: never, grace 300s) - full banner already printed this episode.
+armed: state/SW-503.check.sh
+metrics_range=980df8c684a61d6324a8a35adde41eb1ccebc522 62475e40f767c073c48677d5547ba6bf616a191c
+pr=https://github.com/acme/shop/pull/5
+pr_head=62475e40f767c073c48677d5547ba6bf616a191c
+[exit 0]
+
+$ git -C $LAB/projects/shop push -q origin origin/fm/SW-503:main; PATH=$LAB/stub:$PATH bin/fm-teardown.sh SW-503 2>&1 | tail -4
+WARNING: watcher still down (same stale episode; last beat: never, grace 300s) - full banner already printed this episode.
+shop: synced 980df8c..62475e4
+teardown SW-503 complete (window primary:fm-SW-503, worktree /tmp/fm-lab.t6nHJY/pool/.treehouse/shop-10a008/3/shop)
+Backlog: SW-503 just finished (this home keeps no markdown backlog at /tmp/fm-lab.t6nHJY/data/backlog.md). Update /tmp/fm-lab.t6nHJY/data/backlog.md - move SW-503 to Done, keep Done to the 10 most recent, then re-scan Queued and dispatch only work whose blockers are gone and date is due.
+[exit 0]
+
+$ bin/fm-captain-hold.sh complete SW-502 --none; bin/fm-teardown.sh SW-502 2>&1 | tail -3
+complete: SW-502 captain-call inventory reviewed
+🌳 Worktree returned to pool.
+teardown SW-502 complete (window primary:fm-SW-502, worktree /tmp/fm-lab.t6nHJY/pool/.treehouse/shop-10a008/2/shop)
+Backlog: SW-502 just finished (this home keeps no markdown backlog at /tmp/fm-lab.t6nHJY/data/backlog.md). Update /tmp/fm-lab.t6nHJY/data/backlog.md - move SW-502 to Done, keep Done to the 10 most recent, then re-scan Queued and dispatch only work whose blockers are gone and date is due.
+[exit 0]
+
+$ PATH=$LAB/stub2:$PATH bin/fm-teardown.sh SW-504 --force 2>&1 | tail -2; echo "summary rows: $(grep -c "task.summary.*SW-504" $LAB/state/fleet-ledger.jsonl)"; ls $LAB/state | grep SW-504.meta
+lab: return failed
+error: treehouse return failed for worktree /tmp/fm-lab.t6nHJY/pool/.treehouse/shop-10a008/4/shop; teardown aborted
+summary rows: 1
+SW-504.meta
+[exit 0]
+
+$ bin/fm-teardown.sh SW-504 --force 2>&1 | grep complete; echo "summary rows: $(grep -c "task.summary.*SW-504" $LAB/state/fleet-ledger.jsonl)"; ls $LAB/state | grep -c SW-504.meta
+teardown SW-504 complete (window primary:fm-SW-504, worktree /tmp/fm-lab.t6nHJY/pool/.treehouse/shop-10a008/4/shop)
+summary rows: 1
+0
+[exit 1]
+
+$ git -C $(grep ^worktree= $LAB/state/SW-501.meta | cut -d= -f2-) rebase -q main && bin/fm-merge-local.sh SW-501; grep metrics_range $LAB/state/SW-501.meta
+WARNING: watcher still down (same stale episode; last beat: never, grace 300s) - full banner already printed this episode.
+merged fm/SW-501 into local main (62475e4 -> 77eabf4) in /tmp/fm-lab.t6nHJY/projects/shop
+metrics_range=62475e40f767c073c48677d5547ba6bf616a191c 77eabf4aef607235428b3a04118806a5355cd449
+[exit 0]
+
+$ bin/fm-teardown.sh SW-501 2>&1 | grep -E "complete|metrics|error"
+teardown SW-501 complete (window primary:fm-SW-501, worktree /tmp/fm-lab.t6nHJY/pool/.treehouse/shop-10a008/1/shop)
+[exit 0]
+
+$ rm $LAB/config/fleet-ledger; wc -l < $LAB/state/fleet-ledger.jsonl; bin/fm-spawn.sh SW-505 $LAB/projects/shop --mode local-only --yolo off --harness claude --model haiku --effort low --complexity M:API 2>&1 | tail -1; bin/fm-teardown.sh SW-505 --force 2>&1 | grep complete; wc -l < $LAB/state/fleet-ledger.jsonl; grep -c SW-505 $LAB/state/fleet-ledger.jsonl; touch $LAB/config/fleet-ledger
+25
+spawned SW-505 harness=claude kind=ship mode=local-only yolo=off window=primary:fm-SW-505 worktree=/tmp/fm-lab.t6nHJY/pool/.treehouse/shop-10a008/1/shop
+teardown SW-505 complete (window primary:fm-SW-505, worktree /tmp/fm-lab.t6nHJY/pool/.treehouse/shop-10a008/1/shop)
+25
+0
+[exit 0]
+
+$ bin/fm-brief.sh SW-506 shop --mode local-only | head -1; sed -i "s/{TASK}/Wait./;s/{FIRSTMATE_SPEC}/none/;s/^{RECALL_FOUND.*/Nothing relevant/;s/^{RECALL_CHANGED.*/Nothing/" $LAB/data/SW-506/brief.md; bin/fm-spawn.sh SW-506 $LAB/projects/shop --mode local-only --yolo off --harness claude --model haiku --effort low --complexity M:API 2>&1 | tail -1
+scaffolded: /tmp/fm-lab.t6nHJY/data/SW-506/brief.md (ship, mode=local-only; replace {TASK}, {FIRSTMATE_SPEC}, {RECALL_FOUND}, {RECALL_CHANGED})
+spawned SW-506 harness=claude kind=ship mode=local-only yolo=off window=primary:fm-SW-506 worktree=/tmp/fm-lab.t6nHJY/pool/.treehouse/shop-10a008/1/shop
+[exit 0]
+
+$ PATH=$LAB/stub2:$PATH SHELLOPTS=xtrace PS4="+\${BASH_SOURCE##*/}:\${LINENO}: " bash bin/fm-teardown.sh SW-506 --force >$LAB/trace.txt 2>&1; tail -1 $LAB/trace.txt
+bash: line 1: SHELLOPTS: readonly variable
+error: treehouse return failed for worktree /tmp/fm-lab.t6nHJY/pool/.treehouse/shop-10a008/1/shop; teardown aborted
+[exit 0]
+
+$ PATH=$LAB/stub2:$PATH BASH_ENV=$LAB/benv bash bin/fm-teardown.sh SW-506 --force >$LAB/trace.txt 2>&1; tail -1 $LAB/trace.txt
++fm-teardown.sh:551: return 1
+[exit 0]
+
+$ bin/fm-teardown.sh SW-506 --force 2>&1 | grep complete
+teardown SW-506 complete (window primary:fm-SW-506, worktree /tmp/fm-lab.t6nHJY/pool/.treehouse/shop-10a008/1/shop)
+[exit 0]
+
+$ bin/fm-brief.sh SW-507 shop --mode local-only >/dev/null; sed -i 's/{TASK}/Wait./;s/{FIRSTMATE_SPEC}/none/;s/^{RECALL_FOUND.*/Nothing relevant/;s/^{RECALL_CHANGED.*/Nothing/' $LAB/data/SW-507/brief.md; bin/fm-spawn.sh SW-507 $LAB/projects/shop --mode local-only --yolo off --harness claude --model haiku --effort low --complexity M:API 2>&1 | tail -1
+spawned SW-507 harness=claude kind=ship mode=local-only yolo=off window=primary:fm-SW-507 worktree=/tmp/fm-lab.t6nHJY/pool/.treehouse/shop-10a008/1/shop
+[exit 0]
+
+$ bin/fm-teardown.sh SW-507 --force 2>&1 | grep -E 'reaping|complete'
+teardown: reaping leaked worktree process(es) for SW-507: 1384629 1386940 1394922
+teardown SW-507 complete (window primary:fm-SW-507, worktree /tmp/fm-lab.t6nHJY/pool/.treehouse/shop-10a008/1/shop)
+[exit 0]
+
+$ bin/fm-brief.sh SW-508 shop --mode local-only >/dev/null; sed -i 's/{TASK}/Wait./;s/{FIRSTMATE_SPEC}/none/;s/^{RECALL_FOUND.*/Nothing relevant/;s/^{RECALL_CHANGED.*/Nothing/' $LAB/data/SW-508/brief.md; bin/fm-spawn.sh SW-508 $LAB/projects/shop --mode local-only --yolo off --harness claude --model haiku --effort low --complexity M:API 2>&1 | tail -1
+spawned SW-508 harness=claude kind=ship mode=local-only yolo=off window=primary:fm-SW-508 worktree=/tmp/fm-lab.t6nHJY/pool/.treehouse/shop-10a008/1/shop
+[exit 0]
+
+$ bin/fm-teardown.sh SW-508 --force 2>&1 | grep -E 'reaping|complete'
+teardown: reaping leaked worktree process(es) for SW-508: 1399783 1404148 1418993
+teardown SW-508 complete (window primary:fm-SW-508, worktree /tmp/fm-lab.t6nHJY/pool/.treehouse/shop-10a008/1/shop)
+[exit 0]
+

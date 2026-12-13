@@ -1,0 +1,11 @@
+SW-501 main claude-haiku-5-5 [30, 6595, 650487, 43676] 0.152649
+SW-501 subagent claude-sonnet-5-5 [4, 140, 24373, 27285] 0.111743
+SW-501 recount [34, 6735, 674860, 70961] 0.264391 | row [34, 6735, 674860, 70961] 0.26439134999999997 | MATCH
+SW-503 main claude-haiku-5-5 [14, 3438, 246943, 35567] 0.086357
+SW-503 recount [14, 3438, 246943, 35567] 0.086357 | row [14, 3438, 246943, 35567] 0.08635705 | MATCH
+SW-504 main claude-haiku-5-5 [12, 2512, 207778, 33903] 0.075729
+SW-504 recount [12, 2512, 207778, 33903] 0.075729 | row [12, 2512, 207778, 33903] 0.07572855 | MATCH
+SW-507 main claude-haiku-5-5 [10, 2457, 166243, 30615] 0.067188
+SW-507 recount [10, 2457, 166243, 30615] 0.067188 | row [10, 2457, 166243, 30615] 0.06718805 | MATCH
+SW-502 codex row {'source': 'codex-sessions', 'input': 43211, 'output': 1052, 'cache_read': 119936, 'cache_write': 0} 0.1209292
+  last cumulative sample {'input_tokens': 163147, 'cached_input_tokens': 119936, 'cache_write_input_tokens': 0, 'output_tokens': 1052, 'reasoning_output_tokens': 80, 'total_tokens': 164199}

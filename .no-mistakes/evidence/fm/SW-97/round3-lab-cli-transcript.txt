@@ -1,0 +1,119 @@
+$ for c in huge:fix M:chore ""; do bin/fm-spawn.sh SW-501 $LAB/projects/shop --mode local-only --yolo off --complexity=$c; echo "exit $?"; done; bin/fm-spawn.sh SW-501=$LAB/projects/shop SW-502=$LAB/projects/shop --scout --complexity M:fix; echo "exit $?"; echo "tasks recorded: $(ls $LAB/state | grep -c meta)"
+error: --complexity must start with S, M, L or XL then ':' and a type (got 'huge:fix')
+exit 1
+error: --complexity type must be one of fix, feature, UI, infrastructure, API, migration (got 'chore')
+exit 1
+error: --complexity requires a non-empty value
+exit 1
+error: --complexity is a per-task estimate; spawn each task on its own with its own --complexity instead of a batch
+exit 1
+tasks recorded: 0
+[exit 0]
+
+$ bin/fm-spawn.sh SW-501 $LAB/projects/shop --mode local-only --yolo off --harness claude --model haiku --effort low --complexity L:feature 2>&1 | tail -1; grep -E "^(complexity|model|effort|spawn_gen|worktree)=" $LAB/state/SW-501.meta
+spawned SW-501 harness=claude kind=ship mode=local-only yolo=off window=primary:fm-SW-501 worktree=/tmp/fm-lab.wdeVf4/pool/.treehouse/shop-c91360/1/shop
+worktree=/tmp/fm-lab.wdeVf4/pool/.treehouse/shop-c91360/1/shop
+model=haiku
+effort=low
+complexity=L:feature
+spawn_gen=s1797151272.2714023.16682
+[exit 0]
+
+$ bin/fm-spawn.sh SW-502 $LAB/projects/shop --scout --harness codex --model gpt-6.2-sol --effort low --complexity S:infrastructure 2>&1 | tail -1
+spawned SW-502 harness=codex kind=scout window=primary:fm-SW-502 worktree=/tmp/fm-lab.wdeVf4/pool/.treehouse/shop-c91360/2/shop
+[exit 0]
+
+$ bin/fm-spawn.sh SW-503 $LAB/projects/shop --mode no-mistakes --yolo off --harness claude --model haiku --effort low --complexity S:UI 2>&1 | tail -1
+spawned SW-503 harness=claude kind=ship mode=no-mistakes yolo=off window=primary:fm-SW-503 worktree=/tmp/fm-lab.wdeVf4/pool/.treehouse/shop-c91360/3/shop
+[exit 0]
+
+$ bin/fm-spawn.sh SW-504 $LAB/projects/shop --mode local-only --yolo off --harness claude --model haiku --effort low --complexity S:API 2>&1 | tail -1
+spawned SW-504 harness=claude kind=ship mode=local-only yolo=off window=primary:fm-SW-504 worktree=/tmp/fm-lab.wdeVf4/pool/.treehouse/shop-c91360/4/shop
+[exit 0]
+
+$ bin/fm-send.sh SW-501 "Use hello. Go on with steps 2 to 5."
+[exit 0]
+
+$ bash $LAB/addrun.sh runA r1 fm/SW-503 5393adb6ce6b7fcbe49b53261f12ac0eb4086823 42000 real; bash $LAB/addrun.sh runB r2 fm/SW-503 5393adb6ce6b7fcbe49b53261f12ac0eb4086823 999000 otherrepo; bash $LAB/addrun.sh runC r1 fm/SW-503 1111111111111111111111111111111111111111 888000 otherhead
+[exit 0]
+
+$ git -C $LAB/projects/shop show --stat --oneline fm/SW-504; PATH=$LAB/stub2:$PATH bin/fm-teardown.sh SW-504 --force 2>&1 | grep -E "reaping|error|lab:"; echo "summary rows: $(grep -c "task.summary.*SW-504" $LAB/state/fleet-ledger.jsonl); worktree now at: $(git -C $(grep ^worktree= $LAB/state/SW-504.meta | cut -d= -f2-) log -1 --format="%h %s")"
+77df0c5 SW-504: add api/v504.txt with 80 lines
+ api/v504.txt | 80 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 80 insertions(+)
+teardown: reaping leaked worktree process(es) for SW-504: 2748766 2756847 2868125 2874516 2874517 2895448
+lab: return failed
+error: treehouse return failed for worktree /tmp/fm-lab.wdeVf4/pool/.treehouse/shop-c91360/4/shop; teardown aborted
+summary rows: 1; worktree now at: d6c3844 treehouse
+[exit 0]
+
+$ bin/fm-teardown.sh SW-504 --force 2>&1 | grep -E "error|complete"; echo "summary rows: $(grep -c "task.summary.*SW-504" $LAB/state/fleet-ledger.jsonl)"; jq -c "select(.event==\"task.summary\")" $LAB/state/fleet-ledger.jsonl
+teardown SW-504 complete (window primary:fm-SW-504, worktree /tmp/fm-lab.wdeVf4/pool/.treehouse/shop-c91360/4/shop)
+summary rows: 1
+{"v":1,"ts":1797151540,"event":"task.summary","task":"SW-504","ticket":"SW-504","project":"shop","mode":"local-only","kind":"ship","harness":"claude","model":"haiku","effort":"low","launch":"s1797151308.2744097.7804","tokens":{"source":"claude-transcripts","input":12,"output":2512,"cache_read":207778,"cache_write":33903},"cost_usd_est":0.07572855,"nm_rounds":null,"work_s":210,"ci_wait_s":null,"captain_wait_s":0,"lines":{"files":1,"added":80,"deleted":0,"migrations":0,"areas":["api"]},"complexity":{"estimated":"S","type":"API","actual":"M","error":1},"outcome":"failed"}
+[exit 0]
+
+$ PATH=$LAB/stub:$PATH bin/fm-pr-check.sh SW-503 https://github.com/acme/shop/pull/5; grep -E "^(pr|pr_head|metrics_range)=" $LAB/state/SW-503.meta
+armed: state/SW-503.check.sh
+metrics_range=d6c38440e99ea407365de41568f20b75b5d63510 5393adb6ce6b7fcbe49b53261f12ac0eb4086823
+pr=https://github.com/acme/shop/pull/5
+pr_head=5393adb6ce6b7fcbe49b53261f12ac0eb4086823
+[exit 0]
+
+$ git -C $LAB/projects/shop push -q origin origin/fm/SW-503:main; PATH=$LAB/stub:$PATH bin/fm-teardown.sh SW-503 2>&1 | tail -3; jq -c "select(.event==\"task.summary\" and .task==\"SW-503\")" $LAB/state/fleet-ledger.jsonl
+shop: synced d6c3844..5393adb
+teardown SW-503 complete (window primary:fm-SW-503, worktree /tmp/fm-lab.wdeVf4/pool/.treehouse/shop-c91360/3/shop)
+Backlog: SW-503 just finished (this home keeps no markdown backlog at /tmp/fm-lab.wdeVf4/data/backlog.md). Update /tmp/fm-lab.wdeVf4/data/backlog.md - move SW-503 to Done, keep Done to the 10 most recent, then re-scan Queued and dispatch only work whose blockers are gone and date is due.
+{"v":1,"ts":1797151559,"event":"task.summary","task":"SW-503","ticket":"SW-503","project":"shop","mode":"no-mistakes","kind":"ship","harness":"claude","model":"haiku","effort":"low","launch":"s1797151294.2734758.22650","tokens":{"source":"claude-transcripts","input":14,"output":3438,"cache_read":246943,"cache_write":35567},"cost_usd_est":0.08635705,"nm_rounds":{"review_rounds":2,"fix_rounds":2,"reasons":[{"step":"review","id":"real-label","severity":"warning","description":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"},{"step":"test","id":"real-404","severity":"error","description":"page 404"}]},"work_s":227,"ci_wait_s":42,"captain_wait_s":0,"lines":{"files":1,"added":12,"deleted":0,"migrations":0,"areas":["web"]},"complexity":{"estimated":"S","type":"UI","actual":"S","error":0},"outcome":"done"}
+[exit 0]
+
+$ bin/fm-captain-hold.sh complete SW-502 --none; bin/fm-teardown.sh SW-502 2>&1 | grep -E "REFUSED|error|complete"; jq -c "select(.event==\"task.summary\" and .task==\"SW-502\")" $LAB/state/fleet-ledger.jsonl
+complete: SW-502 captain-call inventory reviewed
+teardown SW-502 complete (window primary:fm-SW-502, worktree /tmp/fm-lab.wdeVf4/pool/.treehouse/shop-c91360/2/shop)
+{"v":1,"ts":1797151570,"event":"task.summary","task":"SW-502","ticket":"SW-502","project":"shop","mode":null,"kind":"scout","harness":"codex","model":"gpt-6.2-sol","effort":"low","launch":"s1797151285.2724098.5938","tokens":{"source":"codex-sessions","input":43211,"output":1052,"cache_read":119936,"cache_write":0},"cost_usd_est":0.1209292,"nm_rounds":null,"work_s":179,"ci_wait_s":null,"captain_wait_s":0,"lines":"not_applicable","complexity":{"estimated":"S","type":"infrastructure","actual":"not_applicable","error":"not_applicable"},"outcome":"done"}
+[exit 0]
+
+$ git -C $(grep ^worktree= $LAB/state/SW-501.meta | cut -d= -f2-) rebase -q main && bin/fm-merge-local.sh SW-501; grep metrics_range $LAB/state/SW-501.meta; cp $LAB/state/SW-501.status $LAB/SW-501.status.copy; git -C $LAB/projects/shop show --stat --oneline main
+merged fm/SW-501 into local main (5393adb -> 25fba88) in /tmp/fm-lab.wdeVf4/projects/shop
+metrics_range=5393adb6ce6b7fcbe49b53261f12ac0eb4086823 25fba882cd1a4f552d586f27b8e0a057e6948464
+25fba88 SW-501: add greeting file and customers migration
+ db/migrations/001_customers.sql |  1 +
+ src/greeting.txt                | 60 +++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 61 insertions(+)
+[exit 0]
+
+$ bin/fm-teardown.sh SW-501 2>&1 | grep -E "REFUSED|error|complete"; jq -c "select(.event==\"task.summary\" and .task==\"SW-501\")" $LAB/state/fleet-ledger.jsonl
+teardown SW-501 complete (window primary:fm-SW-501, worktree /tmp/fm-lab.wdeVf4/pool/.treehouse/shop-c91360/1/shop)
+{"v":1,"ts":1797151594,"event":"task.summary","task":"SW-501","ticket":"SW-501","project":"shop","mode":"local-only","kind":"ship","harness":"claude","model":"haiku","effort":"low","launch":"s1797151272.2714023.16682","tokens":{"source":"claude-transcripts","input":34,"output":6735,"cache_read":674860,"cache_write":70961},"cost_usd_est":0.26439134999999997,"nm_rounds":null,"work_s":242,"ci_wait_s":null,"captain_wait_s":47,"lines":{"files":2,"added":61,"deleted":0,"migrations":1,"areas":["db","src"]},"complexity":{"estimated":"L","type":"feature","actual":"M","error":-1},"outcome":"done"}
+[exit 0]
+
+$ rm $LAB/config/fleet-ledger; sha256sum < $LAB/state/fleet-ledger.jsonl; bin/fm-spawn.sh SW-505 $LAB/projects/shop --mode local-only --yolo off --harness claude --model haiku --effort low --complexity M:API 2>&1 | tail -1; bin/fm-teardown.sh SW-505 --force 2>&1 | grep complete; sha256sum < $LAB/state/fleet-ledger.jsonl; grep -c SW-505 $LAB/state/fleet-ledger.jsonl; touch $LAB/config/fleet-ledger
+632ba50fb5edd56ce9a6a7a4a99b41dee8c06147a7945747e7042f6a299be5c9  -
+spawned SW-505 harness=claude kind=ship mode=local-only yolo=off window=primary:fm-SW-505 worktree=/tmp/fm-lab.wdeVf4/pool/.treehouse/shop-c91360/1/shop
+teardown SW-505 complete (window primary:fm-SW-505, worktree /tmp/fm-lab.wdeVf4/pool/.treehouse/shop-c91360/1/shop)
+632ba50fb5edd56ce9a6a7a4a99b41dee8c06147a7945747e7042f6a299be5c9  -
+0
+[exit 0]
+
+$ bin/fm-spawn.sh SW-506 $LAB/projects/shop --mode local-only --yolo off --harness claude --model haiku --effort low --complexity M:API 2>&1 | tail -1
+spawned SW-506 harness=claude kind=ship mode=local-only yolo=off window=primary:fm-SW-506 worktree=/tmp/fm-lab.wdeVf4/pool/.treehouse/shop-c91360/1/shop
+[exit 0]
+
+$ treehouse return --force $(grep ^worktree= $LAB/state/SW-506.meta | cut -d= -f2-) 2>&1 | tail -1; bin/fm-spawn.sh SW-507 $LAB/projects/shop --mode no-mistakes --yolo off --harness claude --model haiku --effort low --complexity S:infrastructure 2>&1 | tail -1
+🌳 Worktree returned to pool.
+spawned SW-507 harness=claude kind=ship mode=no-mistakes yolo=off window=primary:fm-SW-507 worktree=/tmp/fm-lab.wdeVf4/pool/.treehouse/shop-c91360/1/shop
+[exit 0]
+
+$ bin/fm-teardown.sh SW-506 --force 2>&1 | grep -E "REFUSED|error|reassign|another|owner|complete"; git -C $(grep ^worktree= $LAB/state/SW-507.meta | cut -d= -f2-) log -1 --format="SW-507 worktree still at %h %s"
+warning: task SW-506's recorded worktree /tmp/fm-lab.wdeVf4/pool/.treehouse/shop-c91360/1/shop was reassigned to task SW-507 (home /tmp/fm-lab.wdeVf4), which claimed that pool slot after this record was written; that slot is no longer SW-506's, so its processes, copy, and claim are left untouched and only SW-506's own cleanup runs.
+teardown SW-506 complete (window primary:fm-SW-506; pool slot /tmp/fm-lab.wdeVf4/pool/.treehouse/shop-c91360/1/shop left to task SW-507 (home /tmp/fm-lab.wdeVf4), which it was reassigned to)
+SW-507 worktree still at b690276 Add infra/v507.txt with 400 lines
+[exit 0]
+
+$ bash $LAB/addrun.sh runD r1 fm/SW-507 b69027642e1a5c627c4458589cf87bfc0738f855 7000 unpublished
+[exit 0]
+
+$ bin/fm-teardown.sh SW-507 --force 2>&1 | grep -E "REFUSED|error|complete"
+teardown SW-507 complete (window primary:fm-SW-507, worktree /tmp/fm-lab.wdeVf4/pool/.treehouse/shop-c91360/1/shop)
+[exit 0]
+

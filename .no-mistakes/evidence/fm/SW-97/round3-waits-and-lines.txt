@@ -1,0 +1,14 @@
+SW-501 waits, from the worker's own status log (first launch spawn_gen 1797151272):
+blocked [at=1797151514] [key=greeting-word]: need the greeting word
+resolved [at=1797151561]: sonnet subagent returned; a.txt line count r
+done [at=1797151561]: ready in branch fm/SW-501 (commit 5a697ea): src/
+expected: captain wait 1561-1514=47 s, work 1561-1272-47=242 s
+{"work_s":242,"captain_wait_s":47}
+
+Force-closed ships, commit vs row:
+77df0c5 SW-504: add api/v504.txt with 80 lines
+ 1 file changed, 80 insertions(+)
+{"task":"SW-504","lines":{"files":1,"added":80,"deleted":0,"migrations":0,"areas":["api"]},"complexity":{"estimated":"S","type":"API","actual":"M","error":1}}
+b690276 Add infra/v507.txt with 400 lines
+ 1 file changed, 400 insertions(+)
+{"task":"SW-507","lines":{"files":1,"added":400,"deleted":0,"migrations":0,"areas":["infra"]},"complexity":{"estimated":"S","type":"infrastructure","actual":"L","error":2}}

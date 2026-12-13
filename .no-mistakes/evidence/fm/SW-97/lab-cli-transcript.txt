@@ -1,0 +1,267 @@
+$ env | grep -E "^(FM_|NM_|TMUX|NO_MIS|CLAUDE)"; pwd; bin/fm-brief.sh SW-501 shop --mode local-only; bin/fm-brief.sh SW-502 shop --scout; grep -n "{" $LAB/data/SW-501/brief.md | head -20
+TMUX=/tmp/fm-lab.H3DiD7/tmux/tmux-1000/fm-lab,489351,0
+NM_HOME=/tmp/fm-lab.H3DiD7/nm
+TMUX_TMPDIR=/tmp/fm-lab.H3DiD7/tmux
+TMUX_PANE=%0
+FM_HOME=/tmp/fm-lab.H3DiD7
+CLAUDE_CODE_EXECPATH=~/.local/share/claude/versions/2.1.346
+{run-worktree}
+scaffolded: /tmp/fm-lab.H3DiD7/data/SW-501/brief.md (ship, mode=local-only; replace {TASK}, {FIRSTMATE_SPEC}, {RECALL_FOUND}, {RECALL_CHANGED})
+reminder: Herdr lifecycle commands are NOT enabled in this brief; if the task will start, stop, delete, restart, or profile Herdr, remove the brief and regenerate it with --herdr-lab before dispatch.
+scaffolded: /tmp/fm-lab.H3DiD7/data/SW-502/brief.md (scout; replace {TASK}, {FIRSTMATE_SPEC}, {RECALL_FOUND}, {RECALL_CHANGED})
+reminder: Herdr lifecycle commands are NOT enabled in this brief; if the task will start, stop, delete, restart, or profile Herdr, remove the brief and regenerate it with --herdr-lab before dispatch.
+10:{TASK}
+13:{FIRSTMATE_SPEC}
+19:{RECALL_FOUND: firstmate - quote verbatim, never summarise, what your recall returned on this subject, or write "Nothing relevant" and name what you searched.}
+22:{RECALL_CHANGED: firstmate - one sentence naming the shape decision it changed, such as "for this reason the base branch is `release`, the one that deploys, and not `develop`", or write "Nothing". Nothing is a first-class answer: never invent a change to fill this line, because a fabricated grounding line launders a guess as evidence.}
+27:When you hit an obstacle, surprising behavior, or trap, check the RAG before working around it - cite it if documented, or append `note [at=<epoch>]: CANDIDATE - {finding}` if it is not; never write to the RAG or any shared memory directly, only firstmate promotes candidates.
+50:   `echo "{state} [at=<epoch>]: {one short line}" >> '/tmp/fm-lab.H3DiD7/state/SW-501.status' && { [ ! -e '/tmp/fm-lab.H3DiD7/config/fleet-ledger' ] || '{run-worktree}/bin/fm-fleet-ledger.sh' appended '/tmp/fm-lab.H3DiD7/config' '/tmp/fm-lab.H3DiD7/state/SW-501.status' >/dev/null 2>&1 || true; }`
+62:   Use `paused: {why}` - distinct from `blocked:` - when deliberately waiting for work or an external condition expected to clear on its own, including your own validation round.
+63:   Before ending your turn with your own background shell or monitor still running, or before waiting on your own pipeline run or a long foreground command, append `paused [at=<epoch>]: {job and completion condition}` to the status file.
+73:   `note [at=<epoch>]: CANDIDATE - {finding}` rather than acting on it yourself: you record candidates, only
+82:5. If you hit the same obstacle twice, append `blocked [at=<epoch>]: {why}` and stop; firstmate will help.
+86:   `note [at=<epoch>]: CANDIDATE - prevenzione: {what to change, and where}` and mention it in your final report.
+88:   append `needs-decision [at=<epoch>] [key=<key>]: card=<file> {question}` and stop. Firstmate will reply with the decision.
+90:   Save the card as JSON at `/tmp/fm-lab.H3DiD7/data/SW-501/decisions/<key>.json`, check it with `{run-worktree}/bin/fm-decision-card.sh validate <file>` (it prints every problem and the template), then append `needs-decision [at=<epoch>] [key=<key>]: card=<file> {the card's question}` with the absolute file path.
+95:   Firstmate's reply normally writes that closing line at answer time; when a blocker or wait clears WITHOUT a firstmate reply, append `resolved [at=<epoch>]: {how it cleared}` yourself (same `[key=<slug>]` if you opened it with one) as you resume.
+101:     `blocked [at=<epoch>]: {the daemon error}` and stop even when the local run record still says running or
+117:   `blocked [at=<epoch>]: {what you need}` and stop; firstmate arranges it.
+137:Durable project-intrinsic knowledge this task produced is never added here: raise it as a `note [at=<epoch>]: CANDIDATE - {finding}` status line (Rule 4) and let firstmate route it.
+144:Stay within the Task's scope: tests and docs that this change itself needs are in scope; for anything else you notice, append `note [at=<epoch>]: CANDIDATE - {finding}` instead of doing it.
+[exit 0]
+
+$ bin/fm-spawn.sh SW-501 $LAB/projects/shop --mode local-only --yolo off --complexity=huge:fix; r=$?; ls $LAB/state; (exit $r)
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /tmp/fm-lab.H3DiD7
+error: --complexity must start with S, M, L or XL then ':' and a type (got 'huge:fix')
+[exit 1]
+
+$ bin/fm-spawn.sh SW-501 $LAB/projects/shop --mode local-only --yolo off --complexity=M:chore; r=$?; ls $LAB/state; (exit $r)
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /tmp/fm-lab.H3DiD7
+error: --complexity type must be one of fix, feature, UI, infrastructure, API, migration (got 'chore')
+[exit 1]
+
+$ bin/fm-spawn.sh SW-501 $LAB/projects/shop --mode local-only --yolo off --complexity=; r=$?; ls $LAB/state; (exit $r)
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /tmp/fm-lab.H3DiD7
+error: --complexity requires a non-empty value
+[exit 1]
+
+$ bin/fm-spawn.sh SW-501=$LAB/projects/shop SW-502=$LAB/projects/shop --scout --complexity M:fix
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /tmp/fm-lab.H3DiD7
+error: --complexity is a per-task estimate; spawn each task on its own with its own --complexity instead of a batch
+[exit 1]
+
+$ bin/fm-spawn.sh SW-501 $LAB/projects/shop --mode local-only --yolo off --harness claude --model haiku --effort low --complexity L:feature
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /tmp/fm-lab.H3DiD7
+notice: SW-501 ships mode=local-only while the standing posture for shop is no-mistakes - less rigor than the captain's standing posture; proceed only on a current explicit captain instruction or an intake judgment you can state
+spawned SW-501 harness=claude kind=ship mode=local-only yolo=off window=firstmate:fm-SW-501 worktree=/tmp/fm-lab.H3DiD7/pool/.treehouse/shop-c10361/1/shop
+[exit 0]
+
+$ bin/fm-spawn.sh SW-502 $LAB/projects/shop --scout --harness codex --effort low --complexity S:infrastructure; grep -E "complexity|model|harness" $LAB/state/SW-502.meta
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /tmp/fm-lab.H3DiD7
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+●  WATCHER DOWN - SUPERVISION IS OFF
+●  1 task(s) in flight, but no watcher has a fresh beacon (last beat: never, grace 300s).
+●  Trust the emitted supervision protocol for this harness; do not use shell & for watcher repair.
+●  This is a supervision warning only; the guarded operation WILL still run.
+●  repair missing watcher supervision according to the session-start block for this harness; do not use shell &.
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+warning: SW-502: the knowledge store could not be verified for the codex harness, so this worker must state it in its next status line if the search tool is absent or its call fails (docs/configuration.md "Knowledge store naming")
+spawned SW-502 harness=codex kind=scout window=firstmate:fm-SW-502 worktree=/tmp/fm-lab.H3DiD7/pool/.treehouse/shop-c10361/2/shop
+harness=codex
+model=default
+complexity=S:infrastructure
+[exit 0]
+
+$ bin/fm-send.sh SW-501 --help 2>&1 | head -30
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /tmp/fm-lab.H3DiD7
+WARNING: watcher still down (same stale episode; last beat: never, grace 300s) - full banner already printed this episode.
+[exit 0]
+
+$ bin/fm-send.sh SW-501 "Use hello. Go on with steps 2 to 4."
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /tmp/fm-lab.H3DiD7
+WARNING: watcher still down (same stale episode; last beat: never, grace 300s) - full banner already printed this episode.
+[exit 0]
+
+$ bin/fm-send.sh SW-501 "Now launch one general-purpose subagent (Agent tool, foreground) that reads src/a.txt and src/greeting.txt and reports the line counts. Change no files. When it returns, append one more done status line with a real epoch and the text: subagent review finished."
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /tmp/fm-lab.H3DiD7
+WARNING: watcher still down (same stale episode; last beat: never, grace 300s) - full banner already printed this episode.
+[exit 0]
+
+$ bin/fm-merge-local.sh SW-501; grep metrics_range $LAB/state/SW-501.meta
+WARNING: watcher still down (same stale episode; last beat: never, grace 300s) - full banner already printed this episode.
+merged fm/SW-501 into local main (83908e8 -> 341c04e) in /tmp/fm-lab.H3DiD7/projects/shop
+metrics_range=83908e8fcb9ded11f50a55b70c2ca9259da1eebe 341c04ed9b75533e90aa2a44b193d94d7f31c91d
+[exit 0]
+
+$ bin/fm-teardown.sh SW-501
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /tmp/fm-lab.H3DiD7
+WARNING: watcher still down (same stale episode; last beat: never, grace 300s) - full banner already printed this episode.
+teardown: checking for leftover processes under /tmp/fm-lab.H3DiD7/pool/.treehouse/shop-c10361/1/shop (each scan gives up after 30s)
+teardown: reaping leaked worktree process(es) for SW-501: 504436 510760 631403 632026 632027 730292
+teardown: force-killing leaked worktree process(es) for SW-501: 504436
+A new version of treehouse is available: v2.1.1 → v3.1.8
+Run "treehouse update" to update
+
+🌳 Worktree returned to pool.
+teardown SW-501 complete (window firstmate:fm-SW-501, worktree /tmp/fm-lab.H3DiD7/pool/.treehouse/shop-c10361/1/shop)
+Backlog: SW-501 just finished (this home keeps no markdown backlog at /tmp/fm-lab.H3DiD7/data/backlog.md). Update /tmp/fm-lab.H3DiD7/data/backlog.md - move SW-501 to Done, keep Done to the 10 most recent, then re-scan Queued and dispatch only work whose blockers are gone and date is due.
+[exit 0]
+
+$ bin/fm-teardown.sh SW-502
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /tmp/fm-lab.H3DiD7
+WARNING: watcher still down (same stale episode; last beat: never, grace 300s) - full banner already printed this episode.
+fm-captain-hold: origin SW-502 has no completed captain-call inventory
+REFUSED: scout task SW-502 has not passed the captain-call completion gate.
+Inventory its report and any visual review through bin/fm-captain-hold.sh before teardown.
+[exit 1]
+
+$ ls $LAB/state; git -C $LAB/projects/shop log --oneline -3
+fleet-ledger.jsonl
+home-summary.json
+operational-inbox
+SW-502.git-hooks
+SW-502.meta
+SW-502.status
+terminal-outcomes
+341c04e Add greeting file and customers migration
+83908e8 base
+[exit 0]
+
+$ bin/fm-captain-hold.sh --help 2>&1 | head -40
+fm-captain-hold.sh - deterministic mechanics for tasks held for the captain.
+
+The semantic policy is owned once by
+.agents/skills/captain-hold-lifecycle/SKILL.md. This script never reads
+report, visual-review, chat, or terminal prose to guess whether the captain
+owes an answer. The invoking agent decides what is genuinely waiting on the
+captain; this script supplies guarded creation, a durable record of what the
+captain actually said, the investigation completion gate, and the one
+keyed-answer intake every channel feeds.
+
+There is no separate decision type. A captain call is an ordinary backlog
+task held for the captain through this script's mandatory `hold` subcommand,
+and its identity is simply the task id. Older installs created derived
+`<origin>-decision-<key>` identities through bin/fm-decision-hold.sh; those
+rows are already plain task ids, so they keep working here unchanged, and
+the legacy inputs noted below resolve them without a migration.
+All backlog reads and mutations address the active home's configured data
+directory the way bin/fm-backlog-transition-lib.sh does, which keeps main-home
+and secondmate-home ownership aligned with the work that discovered the call.
+
+Usage:
+  fm-captain-hold.sh hold <task-id> --card <card.json> [--reason <reason>] \
+    [--title <title>] [--repo <repo>] [--origin <origin-id>] [--until YYYY-MM-DD]
+  fm-captain-hold.sh answer <task-id> --decision-file <path> [--release]
+  fm-captain-hold.sh answers [<legacy-origin> | --any-origin] --source <provenance>   (keyed answers on stdin)
+  fm-captain-hold.sh reconcile-requests --source-id <source-id> --source <provenance>   (task ids on stdin)
+  fm-captain-hold.sh bind <source-id> [<legacy-origin> | --any-origin]
+  fm-captain-hold.sh unbind <source-id>
+  fm-captain-hold.sh binding <source-id>
+  fm-captain-hold.sh complete <origin-id> (--none | <task-id>...)
+  fm-captain-hold.sh verify <origin-id>
+  fm-captain-hold.sh open <task-id> [--identity] [--distinguish-absent]
+  fm-captain-hold.sh diverged
+  fm-captain-hold.sh reconcile list
+  fm-captain-hold.sh reconcile close <task-id> --evidence-file <path>
+  fm-captain-hold.sh reconcile note <task-id> --note-file <path>
+
+`hold` places an existing task under an active captain hold, or creates the
+task first when no work item exists to hold (--title required to create; the
+optional --origin records provenance in the new task's body and supplies the
+[exit 0]
+
+$ bin/fm-brief.sh SW-503 shop --mode no-mistakes
+scaffolded: /tmp/fm-lab.H3DiD7/data/SW-503/brief.md (ship, mode=no-mistakes; replace {TASK}, {FIRSTMATE_SPEC}, {RECALL_FOUND}, {RECALL_CHANGED})
+reminder: Herdr lifecycle commands are NOT enabled in this brief; if the task will start, stop, delete, restart, or profile Herdr, remove the brief and regenerate it with --herdr-lab before dispatch.
+[exit 0]
+
+$ bin/fm-spawn.sh SW-503 $LAB/projects/shop --mode no-mistakes --yolo off --harness claude --model haiku --effort low --complexity S:UI
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /tmp/fm-lab.H3DiD7
+WARNING: watcher still down (same stale episode; last beat: never, grace 300s) - full banner already printed this episode.
+spawned SW-503 harness=claude kind=ship mode=no-mistakes yolo=off window=firstmate:fm-SW-503 worktree=/tmp/fm-lab.H3DiD7/pool/.treehouse/shop-c10361/1/shop
+[exit 0]
+
+$ bin/fm-captain-hold.sh complete SW-502 --none; bin/fm-teardown.sh SW-502 | tail -3
+complete: SW-502 captain-call inventory reviewed
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /tmp/fm-lab.H3DiD7
+WARNING: watcher still down (same stale episode; last beat: never, grace 300s) - full banner already printed this episode.
+teardown: reaping leaked worktree process(es) for SW-502: 518019
+teardown: force-killing leaked worktree process(es) for SW-502: 518019
+🌳 Worktree returned to pool.
+teardown SW-502 complete (window firstmate:fm-SW-502, worktree /tmp/fm-lab.H3DiD7/pool/.treehouse/shop-c10361/2/shop)
+Backlog: SW-502 just finished (this home keeps no markdown backlog at /tmp/fm-lab.H3DiD7/data/backlog.md). Update /tmp/fm-lab.H3DiD7/data/backlog.md - move SW-502 to Done, keep Done to the 10 most recent, then re-scan Queued and dispatch only work whose blockers are gone and date is due.
+[exit 0]
+
+$ PATH=$LAB/stub:$PATH bin/fm-pr-check.sh SW-503 https://github.com/acme/shop/pull/5; grep -E "pr|metrics" $LAB/state/SW-503.meta
+WARNING: watcher still down (same stale episode; last beat: never, grace 300s) - full banner already printed this episode.
+armed: state/SW-503.check.sh
+project=/tmp/fm-lab.H3DiD7/projects/shop
+metrics_range=83908e8fcb9ded11f50a55b70c2ca9259da1eebe 207d03e417e359f0f0ab5a48ab7840a973bb25fa
+pr=https://github.com/acme/shop/pull/5
+pr_head=207d03e417e359f0f0ab5a48ab7840a973bb25fa
+[exit 0]
+
+$ PATH=$LAB/stub:$PATH bin/fm-teardown.sh SW-503 | tail -5; ls $LAB/state
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /tmp/fm-lab.H3DiD7
+WARNING: watcher still down (same stale episode; last beat: never, grace 300s) - full banner already printed this episode.
+teardown: reaping leaked worktree process(es) for SW-503: 743279 744963 753453 753532 753533 789189
+teardown: force-killing leaked worktree process(es) for SW-503: 743279
+WARNING: watcher still down (same stale episode; last beat: never, grace 300s) - full banner already printed this episode.
+
+🌳 Worktree returned to pool.
+shop: STUCK: on diverged main, 1 commits behind origin/main - needs attention
+teardown SW-503 complete (window firstmate:fm-SW-503, worktree /tmp/fm-lab.H3DiD7/pool/.treehouse/shop-c10361/1/shop)
+Backlog: SW-503 just finished (this home keeps no markdown backlog at /tmp/fm-lab.H3DiD7/data/backlog.md). Update /tmp/fm-lab.H3DiD7/data/backlog.md - move SW-503 to Done, keep Done to the 10 most recent, then re-scan Queued and dispatch only work whose blockers are gone and date is due.
+contributions.check.sh
+contributions.check-trust
+fleet-ledger.jsonl
+home-summary.json
+operational-inbox
+terminal-outcomes
+[exit 0]
+
+$ bin/fm-brief.sh SW-504 shop --mode local-only
+scaffolded: /tmp/fm-lab.H3DiD7/data/SW-504/brief.md (ship, mode=local-only; replace {TASK}, {FIRSTMATE_SPEC}, {RECALL_FOUND}, {RECALL_CHANGED})
+reminder: Herdr lifecycle commands are NOT enabled in this brief; if the task will start, stop, delete, restart, or profile Herdr, remove the brief and regenerate it with --herdr-lab before dispatch.
+[exit 0]
+
+$ bin/fm-brief.sh SW-505 shop --mode local-only
+scaffolded: /tmp/fm-lab.H3DiD7/data/SW-505/brief.md (ship, mode=local-only; replace {TASK}, {FIRSTMATE_SPEC}, {RECALL_FOUND}, {RECALL_CHANGED})
+reminder: Herdr lifecycle commands are NOT enabled in this brief; if the task will start, stop, delete, restart, or profile Herdr, remove the brief and regenerate it with --herdr-lab before dispatch.
+[exit 0]
+
+$ bin/fm-spawn.sh SW-504 $LAB/projects/shop --mode local-only --yolo off --harness claude --model haiku --effort low --complexity M:API | tail -1
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /tmp/fm-lab.H3DiD7
+WARNING: watcher still down (same stale episode; last beat: never, grace 300s) - full banner already printed this episode.
+notice: SW-504 ships mode=local-only while the standing posture for shop is no-mistakes - less rigor than the captain's standing posture; proceed only on a current explicit captain instruction or an intake judgment you can state
+spawned SW-504 harness=claude kind=ship mode=local-only yolo=off window=firstmate:fm-SW-504 worktree=/tmp/fm-lab.H3DiD7/pool/.treehouse/shop-c10361/1/shop
+[exit 0]
+
+$ PATH=$LAB/stub2:$PATH bin/fm-teardown.sh SW-504 --force 2>&1 | grep -v WATCH | tail -6; grep -c "task.summary.*SW-504" $LAB/state/fleet-ledger.jsonl; ls $LAB/state | grep SW-504.meta
+WARNING: watcher still down (same stale episode; last beat: never, grace 300s) - full banner already printed this episode.
+teardown: checking for leftover processes under /tmp/fm-lab.H3DiD7/pool/.treehouse/shop-c10361/1/shop (each scan gives up after 30s)
+teardown: reaping leaked worktree process(es) for SW-504: 801275 804278 805347
+teardown: force-killing leaked worktree process(es) for SW-504: 801275
+lab: return failed
+error: treehouse return failed for worktree /tmp/fm-lab.H3DiD7/pool/.treehouse/shop-c10361/1/shop; teardown aborted
+1
+SW-504.meta
+[exit 0]
+
+$ bin/fm-teardown.sh SW-504 --force 2>&1 | tail -3; grep -c "task.summary.*SW-504" $LAB/state/fleet-ledger.jsonl; ls $LAB/state | grep SW-504.meta
+🌳 Worktree returned to pool.
+teardown SW-504 complete (window firstmate:fm-SW-504, worktree /tmp/fm-lab.H3DiD7/pool/.treehouse/shop-c10361/1/shop)
+Backlog: SW-504 just finished (this home keeps no markdown backlog at /tmp/fm-lab.H3DiD7/data/backlog.md). Update /tmp/fm-lab.H3DiD7/data/backlog.md - move SW-504 to Done, keep Done to the 10 most recent, then re-scan Queued and dispatch only work whose blockers are gone and date is due.
+1
+[exit 1]
+
+$ bin/fm-spawn.sh SW-505 $LAB/projects/shop --mode local-only --yolo off --harness claude --model haiku --effort low --complexity M:API | tail -1; bin/fm-teardown.sh SW-505 --force 2>&1 | tail -2; grep -c SW-505 $LAB/state/fleet-ledger.jsonl
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /tmp/fm-lab.H3DiD7
+WARNING: watcher still down (same stale episode; last beat: never, grace 300s) - full banner already printed this episode.
+notice: SW-505 ships mode=local-only while the standing posture for shop is no-mistakes - less rigor than the captain's standing posture; proceed only on a current explicit captain instruction or an intake judgment you can state
+spawned SW-505 harness=claude kind=ship mode=local-only yolo=off window=firstmate:fm-SW-505 worktree=/tmp/fm-lab.H3DiD7/pool/.treehouse/shop-c10361/1/shop
+teardown SW-505 complete (window firstmate:fm-SW-505, worktree /tmp/fm-lab.H3DiD7/pool/.treehouse/shop-c10361/1/shop)
+Backlog: SW-505 just finished (this home keeps no markdown backlog at /tmp/fm-lab.H3DiD7/data/backlog.md). Update /tmp/fm-lab.H3DiD7/data/backlog.md - move SW-505 to Done, keep Done to the 10 most recent, then re-scan Queued and dispatch only work whose blockers are gone and date is due.
+0
+[exit 1]
+
