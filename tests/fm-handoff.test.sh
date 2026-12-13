@@ -29,7 +29,7 @@ args=()
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --region|--profile) shift 2 ;;
-    --only-show-errors|--delete) args+=("$1"); shift ;;
+    --only-show-errors|--delete|--no-follow-symlinks) args+=("$1"); shift ;;
     *) args+=("$1"); shift ;;
   esac
 done
@@ -66,7 +66,22 @@ case "$service $op" in
   "s3 sync")
     src=$1 dst=$2 delete=0
     shift 2
-    for a in "$@"; do [ "$a" = --delete ] && delete=1; done
+    excludes=()
+    while [ "$#" -gt 0 ]; do
+      case "$1" in
+        --delete) delete=1 ;;
+        --exclude) excludes+=("$2"); shift ;;
+      esac
+      shift
+    done
+    skipped() {
+      local e
+      for e in ${excludes[@]+"${excludes[@]}"}; do
+        # shellcheck disable=SC2053 # the pattern is meant to glob
+        [[ ${1#./} == $e ]] && return 0
+      done
+      return 1
+    }
     [ ! -s "$root/.slow-sync" ] || sleep "$(cat "$root/.slow-sync")"
     [ ! -e "$root/.fail-sync" ] || { echo 'upload failed' >&2; exit 1; }
     case "$src" in s3://*) src=$(local_of "$src") ;; esac
@@ -74,10 +89,11 @@ case "$service $op" in
     mkdir -p "$src" "$dst"
     if [ "$delete" -eq 1 ]; then
       ( cd "$dst" && find . -type f ) | while IFS= read -r f; do
-        [ -e "$src/$f" ] || rm -f "$dst/$f"
+        skipped "$f" || [ -e "$src/$f" ] || rm -f "$dst/$f"
       done
     fi
     ( cd "$src" && find . -type f ) | while IFS= read -r f; do
+      ! skipped "$f" || continue
       mkdir -p "$(dirname "$dst/$f")"
       cp -p "$src/$f" "$dst/$f"
     done
@@ -185,6 +201,39 @@ wait_outcome() {
 sync_calls() { grep -c '^s3 sync .* s3://' "$S3ROOT/.calls" 2>/dev/null || true; }
 
 reset_bucket() { rm -rf "$S3ROOT"; mkdir -p "$S3ROOT"; }
+
+test_excludes_and_a_large_manifest() {
+  local a b out i
+  reset_bucket
+  a=$(new_home big-laptop laptop 'exclude=*/node_modules/*' 'exclude=*.apk')
+  b=$(new_home big-ec2 ec2 'exclude=*/node_modules/*' 'exclude=*.apk')
+  mkdir -p "$a/data/t/node_modules/x"
+  echo dep > "$a/data/t/node_modules/x/i.js"
+  echo bin > "$a/data/t/app.apk"
+  ln -s /nonexistent "$a/data/t/broken"
+  i=0
+  while [ "$i" -lt 2000 ]; do echo "$i" > "$a/data/t/record-with-a-long-enough-name-$i.md"; i=$((i + 1)); done
+  hf "$a" prendi >/dev/null || fail "prendi should seed the bucket"
+  [ ! -e "$S3ROOT/fm-test-bucket/firstmate/data/t/node_modules" ] || fail "an excluded directory was uploaded"
+  [ ! -e "$S3ROOT/fm-test-bucket/firstmate/data/t/app.apk" ] || fail "an excluded file was uploaded"
+  [ "$(wc -c < "$a/state/.handoff-manifest")" -gt 131072 ] || fail "fixture manifest is too small to matter"
+  echo changed > "$a/data/t/record-with-a-long-enough-name-7.md"
+  out=$(hf "$a" status) || fail "status should succeed"
+  assert_contains "$out" "modified: t/record-with-a-long-enough-name-7.md" "a change behind a large manifest must be seen"
+  hf "$a" consegna >/dev/null || fail "consegna should hand over"
+  mkdir -p "$b/data/t/node_modules"
+  echo local > "$b/data/t/node_modules/keep.js"
+  ln -s /nonexistent "$b/data/t/local-link"
+  ln -s "$b/outside" "$b/data/t/record-with-a-long-enough-name-8.md"
+  echo untouched > "$b/outside"
+  hf "$b" prendi >/dev/null || fail "prendi should download"
+  [ -f "$b/data/t/record-with-a-long-enough-name-7.md" ] || fail "data/ was not downloaded"
+  [ -f "$b/data/t/node_modules/keep.js" ] || fail "an excluded local file did not survive the download"
+  [ -L "$b/data/t/local-link" ] || fail "a local symlink did not survive the download"
+  [ ! -L "$b/data/t/record-with-a-long-enough-name-8.md" ] || fail "a downloaded file did not replace the symlink at its path"
+  [ "$(cat "$b/outside")" = untouched ] || fail "the download wrote through a symlink"
+  pass "excluded paths and symlinks stay local and a large manifest still shows changes"
+}
 
 test_disabled_changes_nothing() {
   local home out
@@ -645,6 +694,7 @@ test_session_start_fails_closed_when_gate_cannot_decide() {
 }
 
 test_disabled_changes_nothing
+test_excludes_and_a_large_manifest
 test_first_prendi_seeds_empty_bucket_and_gate_allows
 test_consegna_prendi_moves_data_and_foreign_lease_is_read_only
 test_consegna_refuses_in_flight_unless_leave_and_records_backlog
