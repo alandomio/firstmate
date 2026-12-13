@@ -15,8 +15,9 @@
 #                                               the task's work, for metrics_range=
 #   fm-fleet-metrics.sh check-complexity <S|M|L|XL>:<type>
 #
-# record is called by bin/fm-teardown.sh just before the task's worktree is
-# returned, because the changed-line data is read from that worktree. While
+# record is called by bin/fm-teardown.sh before it ends the task's leftover
+# processes, because the task's head is read from its worktree and ending the
+# pane's treehouse shell resets that worktree. While
 # config/fleet-ledger is absent it does nothing. It never fails the caller.
 # The write goes through bin/fm-fleet-ledger.sh, which owns the lock and format
 # and appends at most one row per task launch (the row's launch member).

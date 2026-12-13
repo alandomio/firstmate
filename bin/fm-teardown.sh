@@ -3836,6 +3836,21 @@ fi
 # not by task-worktree cleanup.
 if [ "$KIND" != secondmate ] && teardown_owns_worktree; then
   conclude_task_no_mistakes_run "$WT"
+fi
+# Fleet metrics summary row (docs/fleet-ledger.md). It reads the task's head from
+# the worktree, so it runs before the reap: ending the pane's treehouse shell
+# checks the worktree out to the default branch. Off costs one file test, and a
+# failure never stops teardown.
+if [ "$KIND" != secondmate ] && [ -e "$CONFIG/fleet-ledger" ]; then
+  if teardown_owns_worktree; then
+    FM_HOME=$FM_HOME FM_STATE_OVERRIDE=$STATE FM_CONFIG_OVERRIDE=$CONFIG \
+      "$SCRIPT_DIR/fm-fleet-metrics.sh" record "$ID" || true
+  else
+    FM_HOME=$FM_HOME FM_STATE_OVERRIDE=$STATE FM_CONFIG_OVERRIDE=$CONFIG \
+      "$SCRIPT_DIR/fm-fleet-metrics.sh" record "$ID" --records-only || true
+  fi
+fi
+if [ "$KIND" != secondmate ] && teardown_owns_worktree; then
   reap_task_worktree_processes worktree "$WT" "$TASK_TMP"
 elif [ "$KIND" != secondmate ]; then
   reap_task_worktree_processes tasktmp "$TASK_TMP"
@@ -3854,18 +3869,6 @@ fi
 # Fix 3 (see script header): sweep remote job workers abandoned by an already
 # pruned code root. Best effort - a sweep failure never blocks this teardown.
 "$SCRIPT_DIR/fm-remote-job-reap-orphans.sh" >&2 || true
-
-# Fleet metrics summary row (docs/fleet-ledger.md), while the worktree still
-# holds the changed lines; off costs one file test, and a failure never stops teardown.
-if [ "$KIND" != secondmate ] && [ -e "$CONFIG/fleet-ledger" ]; then
-  if teardown_owns_worktree; then
-    FM_HOME=$FM_HOME FM_STATE_OVERRIDE=$STATE FM_CONFIG_OVERRIDE=$CONFIG \
-      "$SCRIPT_DIR/fm-fleet-metrics.sh" record "$ID" || true
-  else
-    FM_HOME=$FM_HOME FM_STATE_OVERRIDE=$STATE FM_CONFIG_OVERRIDE=$CONFIG \
-      "$SCRIPT_DIR/fm-fleet-metrics.sh" record "$ID" --records-only || true
-  fi
-fi
 
 # Best-effort: drop the local task branch so the shared repo does not accumulate refs.
 if [ "$BACKEND" = orca ] && [ "$KIND" != secondmate ]; then

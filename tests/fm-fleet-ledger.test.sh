@@ -198,6 +198,41 @@ test_local_landing_keeps_cleanup_out_until_its_range_is_saved() {
   pass "cleanup cannot run between a local landing and its saved range"
 }
 
+test_discarded_ship_is_measured_before_its_worktree_is_reset() {
+  local out pid commit=(-c user.name=t -c user.email=t@example.invalid commit -qm)
+  make_case on-discarded on
+  out=$(in_home "$ROOT/bin/fm-spawn.sh" "$TASK" "$PROJ_DIR" --mode local-only --yolo off \
+    --complexity M:API 2>&1) || fail "spawn failed: $out"
+  mkdir "$WT_DIR/api"
+  seq 1 80 > "$WT_DIR/api/own.txt"
+  git -C "$WT_DIR" add api
+  git -C "$WT_DIR" "${commit[@]}" own
+  # Another task's change landed in the project meanwhile.
+  printf 'other\n' > "$PROJ_DIR/other.txt"
+  git -C "$PROJ_DIR" add other.txt
+  git -C "$PROJ_DIR" "${commit[@]}" other
+  printf 'failed: abandoned\n' >> "$HOME_DIR/state/$TASK.status"
+  # Like the pane's treehouse shell, this process checks the worktree out to the
+  # default branch when teardown ends it.
+  (
+    cd "$WT_DIR" || exit 1
+    exec bash -c 'trap "git checkout -q --detach main && : > \"$1\"; exit 0" TERM; : > "$2"; while :; do sleep 0.1; done' \
+      _ "$HOME_DIR/reset-done" "$HOME_DIR/pane-ready"
+  ) > /dev/null 2>&1 &
+  pid=$!
+  for _ in $(seq 1 100); do [ ! -e "$HOME_DIR/pane-ready" ] || break; sleep 0.05; done
+  out=$(in_home "$ROOT/bin/fm-teardown.sh" "$TASK" --force 2>&1) \
+    || { kill -KILL "$pid" 2>/dev/null; fail "teardown failed: $out"; }
+  kill -KILL "$pid" 2>/dev/null
+  wait "$pid" 2>/dev/null
+  assert_present "$HOME_DIR/reset-done" "cleanup did not reset the worktree, so this case proves nothing: $out"
+  # 80 added lines are class M, as estimated.
+  assert_equals '[1,80,0,["api"],"M",0]' \
+    "$(ledger_rows 'select(.event == "task.summary") | [.lines.files, .lines.added, .lines.deleted, .lines.areas, .complexity.actual, .complexity.error]')" \
+    "the discarded task's own change"
+  pass "a force-closed ship is measured at its own head although cleanup resets its worktree"
+}
+
 test_new_pr_head_drops_the_stale_range() {
   local out pr_url=https://github.com/acme/sample/pull/11 head=1111111111111111111111111111111111111111 base
   make_case on-stale-range on
@@ -381,6 +416,7 @@ test_flag_on_records_the_task_lifecycle
 test_repeat_local_landing_keeps_the_landed_range
 test_failed_local_landing_records_no_range
 test_local_landing_keeps_cleanup_out_until_its_range_is_saved
+test_discarded_ship_is_measured_before_its_worktree_is_reset
 test_new_pr_head_drops_the_stale_range
 test_flag_on_records_a_pr_merge_once
 test_flag_on_records_a_pr_registration
