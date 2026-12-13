@@ -195,6 +195,7 @@ sha256_file() {
 CFG_BUCKET='' CFG_MACHINE='' CFG_PREFIX=firstmate CFG_REGION='' CFG_PROFILE=''
 CFG_EC2_INSTANCE='' CFG_EC2_MACHINE='' CFG_EC2_HOME='' CFG_EC2_USER=''
 CFG_IDLE_ACTIVITY=()
+CFG_EXCLUDE=()
 
 enabled() { [ -f "$CONFIG_FILE" ]; }
 
@@ -219,6 +220,11 @@ load_config() {
       ec2_home) CFG_EC2_HOME=$value ;;
       ec2_user) CFG_EC2_USER=$value ;;
       idle_activity) CFG_IDLE_ACTIVITY+=("$value") ;;
+      exclude) [ -z "$value" ] || CFG_EXCLUDE+=("$value") ;;
+      sync_timeout)
+        positive_int sync_timeout "$value"
+        [ -n "${FM_HANDOFF_SYNC_TIMEOUT:-}" ] || SYNC_TIMEOUT=$value
+        ;;
       *) die "config/handoff-s3 line $n has unknown key '$key'" ;;
     esac
   done < "$CONFIG_FILE"
@@ -364,15 +370,34 @@ require_held() {  # <what>
     || die "refused: this machine took the lease but prendi never finished bringing data/ up to date; nothing $1 - rerun bin/fm-handoff.sh prendi"
 }
 
-# manifest_of <dir>: "<sha256>  <relative path>" for every regular file, sorted.
+# exclude_tests: find(1) tests matching no config exclude= pattern. find -path
+# and aws --exclude both let * cross "/", so one pattern means the same to both.
+FIND_EXCLUDE=()
+exclude_tests() {
+  local p
+  FIND_EXCLUDE=()
+  for p in ${CFG_EXCLUDE[@]+"${CFG_EXCLUDE[@]}"}; do FIND_EXCLUDE+=('!' -path "./$p"); done
+}
+
+SYNC_FILTERS=()
+sync_filters() {
+  local p
+  SYNC_FILTERS=(--no-follow-symlinks)
+  for p in ${CFG_EXCLUDE[@]+"${CFG_EXCLUDE[@]}"}; do SYNC_FILTERS+=(--exclude "$p"); done
+}
+
+# manifest_of <dir>: "<sha256>  <relative path>" for every synced regular file,
+# sorted. Hashes in batches: one process per file takes hours on a large data/.
 manifest_of() {
-  local dir=$1 f
+  local dir=$1
   [ -d "$dir" ] || return 0
   (
     cd "$dir" || exit 1
-    find . -type f -print | sed 's|^\./||' | sort | while IFS= read -r f; do
-      printf '%s  %s\n' "$(sha256_file "$f")" "$f"
-    done
+    exclude_tests
+    set -o pipefail
+    find . -type f ${FIND_EXCLUDE[@]+"${FIND_EXCLUDE[@]}"} -print0 | sort -z \
+      | if command -v sha256sum >/dev/null 2>&1; then xargs -0 -r sha256sum; else xargs -0 shasum -a 256; fi \
+      | sed 's|  \./|  |'
   )
 }
 
@@ -385,17 +410,16 @@ record_manifest() {  # <upload-id>
 # local_changes: lines "added|modified|deleted: <path>" for data/ against the
 # manifest of this machine's last sync. With no manifest, every file is added.
 local_changes() {
-  local current recorded
-  current=$(manifest_of "$DATA")
-  recorded=
-  [ -f "$MANIFEST" ] && recorded=$(sed '1{/^upload_id=/d;}' "$MANIFEST")
-  awk -v rec="$recorded" '
+  local tmp rc
+  tmp=$(mktemp -d "${TMPDIR:-/tmp}/fm-handoff-changes.XXXXXX") || return 1
+  : > "$tmp/recorded"
+  { manifest_of "$DATA" > "$tmp/current" \
+    && { [ ! -f "$MANIFEST" ] || sed '1{/^upload_id=/d;}' "$MANIFEST" > "$tmp/recorded"; } \
+    && awk -v recfile="$tmp/recorded" '
     BEGIN {
-      n = split(rec, lines, "\n")
-      for (i = 1; i <= n; i++) {
-        if (lines[i] == "") continue
-        h = substr(lines[i], 1, 64); p = substr(lines[i], 67)
-        old[p] = h
+      while ((getline line < recfile) > 0) {
+        if (line == "") continue
+        old[substr(line, 67)] = substr(line, 1, 64)
       }
     }
     $0 != "" {
@@ -405,7 +429,19 @@ local_changes() {
       else if (old[p] != h) print "modified: " p
     }
     END { for (p in old) if (!(p in seen)) print "deleted: " p }
-  ' <<< "$current" | sort -t: -k2
+  ' "$tmp/current" > "$tmp/out" && sort -t: -k2 "$tmp/out"; }
+  rc=$?
+  rm -rf -- "$tmp"
+  return "$rc"
+}
+
+# data_touched: the watcher check's cheap change probe - any synced file or any
+# directory (deletions, renames) newer than the start of the last upload.
+data_touched() {
+  [ -d "$DATA" ] || return 1
+  [ -f "$LAST_UPLOAD_EPOCH" ] || return 0
+  exclude_tests
+  [ -n "$(cd "$DATA" && find . ${FIND_EXCLUDE[@]+"${FIND_EXCLUDE[@]}"} -newer "$LAST_UPLOAD_EPOCH" -print 2>/dev/null | head -1)" ]
 }
 
 append_log() {  # <line>
@@ -465,35 +501,76 @@ trap 'exit 1' HUP INT TERM
 
 # --- upload / download ----------------------------------------------------------
 
+# upload_root_ok: the upload mirrors data/ with --delete, so refuse a root that
+# would read as empty (a symlink) or that holds none of the files last synced.
+upload_root_ok() {
+  local line path recorded=0
+  if [ -L "$DATA" ]; then
+    printf 'fm-handoff: data/ is a symlink; refusing to upload (aws would read it as empty and delete the bucket copy)\n' >&2
+    return 1
+  fi
+  [ -f "$MANIFEST" ] || return 0
+  while IFS= read -r line; do
+    case "$line" in upload_id=*) continue ;; esac
+    path=${line:66}
+    [ "$path" != "${HANDOFF_LOG#"$DATA"/}" ] || continue
+    [ ! -f "$DATA/$path" ] || return 0
+    recorded=1
+  done < "$MANIFEST"
+  [ "$recorded" -eq 0 ] && return 0
+  printf 'fm-handoff: data/ holds none of the files of the last sync; refusing to upload over the bucket copy (if that is intended, remove %s)\n' "$MANIFEST" >&2
+  return 1
+}
+
 # upload <kind>: sync data/ up, then publish the last-upload record.
 UPLOADED_ID=
 upload() {
   local kind=$1 id at
+  upload_root_ok || return 1
   mkdir -p "$DATA" || return 1
   id="$(date -u +%Y%m%dT%H%M%SZ)-$CFG_MACHINE-$(random_token | cut -c1-6)"
   at=$(now_iso)
-  aws_run "$SYNC_TIMEOUT" s3 sync "$DATA/" "$S3_BASE/data/" --delete --only-show-errors >/dev/null || return 1
+  local started
+  started=$(mktemp "$STATE/.handoff-started.XXXXXX") || return 1
+  now_epoch > "$started"
+  sync_filters
+  if ! aws_run "$SYNC_TIMEOUT" s3 sync "$DATA/" "$S3_BASE/data/" "${SYNC_FILTERS[@]}" --delete --only-show-errors >/dev/null; then
+    rm -f "$started"
+    return 1
+  fi
   s3_write last-upload "$(printf 'fm-handoff-upload-v1\nid=%s\nmachine=%s\nat=%s\nkind=%s' "$id" "$CFG_MACHINE" "$at" "$kind")" || return 1
   record_manifest "$id" || return 1
-  now_epoch > "$LAST_UPLOAD_EPOCH"
+  mv -f "$started" "$LAST_UPLOAD_EPOCH" || return 1
   rm -f "$REPORTED" "$FAILURES"
   [ "$(outcome_field result)" = running ] || rm -f "$OUTCOME"
   UPLOADED_ID=$id
 }
 
 prune_backups() {
-  local n
+  local d
   [ -d "$BACKUPS" ] || return 0
-  n=$(find "$BACKUPS" -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d ' ')
-  [ "$n" -gt "$BACKUPS_KEEP" ] || return 0
-  find "$BACKUPS" -mindepth 1 -maxdepth 1 -type d | sort | head -n $((n - BACKUPS_KEEP)) | while IFS= read -r d; do
-    rm -rf -- "$d"
-  done
+  # A copy left by a failed download may be the only one: it is never pruned.
+  # Newest first, so everything past the first BACKUPS_KEEP goes.
+  find "$BACKUPS" -mindepth 1 -maxdepth 1 -type d | sort -r \
+    | while IFS= read -r d; do [ -e "$d.failed" ] || printf '%s\n' "$d"; done \
+    | tail -n +$((BACKUPS_KEEP + 1)) \
+    | while IFS= read -r d; do rm -rf -- "$d"; done
 }
 
 # download: sync the bucket's data/ into a fresh staging dir, copy the current
 # data/ aside, then swap. Prints the saved copy's path in SAVED_COPY.
 SAVED_COPY=
+# unreplaceable_dirs <staging>: directories of data/ (the cwd) that a download
+# could not replace files in, such as root-owned ones left by containers.
+unreplaceable_dirs() {
+  exclude_tests
+  find . \( -type f -o -type l \) ${FIND_EXCLUDE[@]+"${FIND_EXCLUDE[@]}"} -exec sh -c \
+    'for f; do [ -w "${f%/*}" ] || printf "%s\n" "${f%/*}"; done' sh {} +
+  (cd "$1" && find . -type d) | while IFS= read -r d; do
+    [ ! -d "$d" ] || { [ -w "$d" ] && [ -O "$d" ]; } || printf '%s\n' "$d"
+  done
+}
+
 download() {
   local staging stamp
   stamp=$(date -u +%Y%m%dT%H%M%SZ)
@@ -504,21 +581,52 @@ download() {
   staging="$STATE/.handoff-staging.$$"
   rm -rf -- "$staging"
   mkdir -p "$staging" "$BACKUPS" || return 1
-  if ! aws_run "$SYNC_TIMEOUT" s3 sync "$S3_BASE/data/" "$staging/" --delete --only-show-errors >/dev/null; then
+  sync_filters
+  if ! aws_run "$SYNC_TIMEOUT" s3 sync "$S3_BASE/data/" "$staging/" "${SYNC_FILTERS[@]}" --delete --only-show-errors >/dev/null; then
     rm -rf -- "$staging"
     return 1
   fi
   SAVED_COPY=
   if [ -d "$DATA" ]; then
-    SAVED_COPY="$BACKUPS/$stamp"
-    rm -rf -- "$SAVED_COPY"
-    cp -Rp "$DATA" "$SAVED_COPY" || { rm -rf -- "$staging"; return 1; }
-    rm -rf -- "$DATA" || { rm -rf -- "$staging"; return 1; }
+    local blocked
+    blocked=$(cd "$DATA" && unreplaceable_dirs "$staging") || { rm -rf -- "$staging"; return 1; }
+    if [ -n "$blocked" ]; then
+      printf 'fm-handoff: nothing in data/ was changed; these directories cannot be replaced (fix their ownership with sudo chown -R):\n' >&2
+      printf '%s\n' "$blocked" | sort -u | head -n 10 | sed 's/^/  /' >&2
+      rm -rf -- "$staging"
+      return 1
+    fi
+    SAVED_COPY=$(mktemp -d "$BACKUPS/$stamp.XXXXXX") || { rm -rf -- "$staging"; return 1; }
+    : > "$SAVED_COPY.failed" || { rm -rf -- "$staging"; return 1; }
+    # Excluded paths are never copied, removed, or overwritten: they stay put.
+    # Symlinks do not travel, so one stays unless the download has its path.
+    if ! (
+      cd "$DATA" || exit 1
+      exclude_tests
+      set -o pipefail
+      find . \( -type f -o -type l \) ${FIND_EXCLUDE[@]+"${FIND_EXCLUDE[@]}"} -print0 > "$staging.list" \
+        && tar -cf - --null -T "$staging.list" | tar -xpf - -C "$SAVED_COPY" \
+        && find . -type f ${FIND_EXCLUDE[@]+"${FIND_EXCLUDE[@]}"} -exec rm -f -- {} + \
+        && find . -type l ${FIND_EXCLUDE[@]+"${FIND_EXCLUDE[@]}"} -exec sh -c \
+          'for l; do if [ -e "$0/$l" ] || [ -L "$0/$l" ]; then rm -f -- "$l" || exit 1; fi; done' "$staging" {} + \
+        && find . -mindepth 1 -depth -type d -empty -exec rmdir {} \;
+    ); then
+      rm -rf -- "$staging" "$staging.list"
+      printf 'fm-handoff: replacing data/ failed partway; the previous data/ is saved at %s\n' "$SAVED_COPY" >&2
+      return 1
+    fi
+    rm -f -- "$staging.list"
   fi
-  if ! mv "$staging" "$DATA"; then
-    [ -z "$SAVED_COPY" ] || cp -Rp "$SAVED_COPY" "$DATA"
+  mkdir -p "$DATA" || return 1
+  if ! cp -Rp "$staging/." "$DATA/"; then
+    if [ -n "$SAVED_COPY" ]; then
+      cp -Rp "$SAVED_COPY/." "$DATA/"
+      printf 'fm-handoff: copying the download into data/ failed; the previous data/ is saved at %s\n' "$SAVED_COPY" >&2
+    fi
     return 1
   fi
+  rm -rf -- "$staging"
+  [ -z "$SAVED_COPY" ] || rm -f -- "$SAVED_COPY.failed"
   prune_backups
 }
 
@@ -560,7 +668,7 @@ action_disarm() {
 
 refusal_text() {  # uses LEASE_* and UPLOAD_*
   local changes count
-  changes=$(local_changes)
+  changes=$(local_changes) || die "cannot compare data/ with the last sync"
   count=0
   [ -z "$changes" ] || count=$(printf '%s\n' "$changes" | wc -l | tr -d ' ')
   case "$LEASE_STATE" in
@@ -644,7 +752,7 @@ action_status() {
   printf 'periodic backup: %s\n' "$( [ -f "$CHECK_SHIM" ] && printf armed || printf 'not armed')"
   printf 'background upload: %s\n' "$(if backup_worker_alive; then printf running; else printf idle; fi)"
   local changes
-  changes=$(local_changes)
+  changes=$(local_changes) || die "cannot compare data/ with the last sync"
   if [ -n "$changes" ]; then
     printf 'local data/ changes not uploaded:\n'
     printf '%s\n' "$changes" | sed 's/^/  /'
@@ -656,11 +764,12 @@ action_status() {
 action_diff() {
   load_config
   local changes tmp
-  changes=$(local_changes)
+  changes=$(local_changes) || die "cannot compare data/ with the last sync"
   printf 'local data/ changes since this machine last synced:\n'
   if [ -n "$changes" ]; then printf '%s\n' "$changes" | sed 's/^/  /'; else printf '  none\n'; fi
   tmp=$(mktemp -d "${TMPDIR:-/tmp}/fm-handoff-diff.XXXXXX") || return 1
-  if ! aws_run "$SYNC_TIMEOUT" s3 sync "$S3_BASE/data/" "$tmp/" --only-show-errors >/dev/null; then
+  sync_filters
+  if ! aws_run "$SYNC_TIMEOUT" s3 sync "$S3_BASE/data/" "$tmp/" "${SYNC_FILTERS[@]}" --only-show-errors >/dev/null; then
     rm -rf -- "$tmp"
     die "could not download the bucket copy for comparison"
   fi
@@ -711,7 +820,7 @@ action_prendi() {
 
   changes=
   if [ "$UPLOAD_STATE" = present ]; then
-    changes=$(local_changes)
+    changes=$(local_changes) || die "cannot compare data/ with the last sync"
     # Local data/ identical to what this machine last synced is only safe to
     # replace when that sync is not already the bucket's latest upload - and when
     # it is, the download is a no-op anyway.
@@ -998,7 +1107,7 @@ start_backup_worker() {
 
 # The watcher's check: only the cheap part, so it always fits FM_CHECK_TIMEOUT.
 action_check() {
-  local changes elapsed last budget lease_timeout
+  local elapsed last budget lease_timeout
   enabled || return 0
   (load_config) >/dev/null 2>&1 || { report_once "handoff backup: config/handoff-s3 is invalid - run bin/fm-handoff.sh status"; return 0; }
   load_config
@@ -1018,10 +1127,9 @@ action_check() {
   [ "$lease_timeout" -le $((budget / 2)) ] || lease_timeout=$((budget / 2))
   [ "$lease_timeout" -ge 1 ] || lease_timeout=1
   SMALL_TIMEOUT=$lease_timeout
-  changes=$(local_changes)
-  [ -n "$changes" ] || return 0
+  data_touched || return 0
   elapsed=$(( $(now_epoch) - last ))
-  if [ "$elapsed" -lt "$BACKUP_INTERVAL" ] && ! printf '%s\n' "$changes" | grep -q ': backlog.md$'; then
+  if [ "$elapsed" -lt "$BACKUP_INTERVAL" ] && ! [ "$DATA/backlog.md" -nt "$LAST_UPLOAD_EPOCH" ]; then
     return 0
   fi
   read_lease
@@ -1146,7 +1254,7 @@ action_riprendi() {
       fi
       if [ "$replace" -ne 1 ]; then
         read_last_upload
-        changes=$(local_changes)
+        changes=$(local_changes) || die "cannot compare data/ with the last sync"
         if [ "$UPLOAD_STATE" = present ] && [ -n "$changes" ]; then
           printf 'refused: this machine has local data/ changes that were never uploaded:\n' >&2
           printf '%s\n' "$changes" | sed 's/^/  /' >&2

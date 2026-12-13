@@ -1907,9 +1907,11 @@ The feature is off by default and does nothing unless the local, gitignored `con
 - `prefix` (optional, default `firstmate`) is the key prefix inside the bucket.
 - `region` and `profile` (optional) are passed to every `aws` call.
 - `ec2_instance_id`, `ec2_machine`, `ec2_home`, and `ec2_user` (optional, all four together) enable the return flow on the machine that takes the helm back from EC2: the instance, its `machine` name, the absolute path of its firstmate home, and the user that runs it.
+- `exclude` (optional, repeatable) is a pattern relative to `data/`, with `aws s3 sync --exclude` meaning (`*` also matches `/`); matching paths are never uploaded, downloaded, or removed, so each machine keeps its own.
+- `sync_timeout` (optional, seconds) replaces the `FM_HANDOFF_SYNC_TIMEOUT` default; the environment variable still wins.
 - `idle_activity` (optional, repeatable) is a path whose recent change counts as activity for the idle probe, such as the directory where the primary harness writes its session transcripts.
 
-Only `data/` moves; `state/`, `projects/`, and `config/` never leave the machine, so each machine keeps its own clones, runtime records, and configuration.
+Only `data/` moves; symlinks inside it are not followed, and a local one stays unless the download brings something at its path; `state/`, `projects/`, and `config/` never leave the machine, so each machine keeps its own clones, runtime records, and configuration.
 The bucket holds a `lease` object naming the machine that holds the helm, a `last-upload` object naming who uploaded `data/` last and when, and the `data/` copy itself, synced with `aws s3 sync --delete`.
 
 At session start, when the file exists, the lock stage reads the lease before claiming the session lock.
@@ -1923,6 +1925,7 @@ When the bucket cannot be reached, a machine proceeds only if its own record say
 - `bin/fm-handoff.sh riprendi` is the return flow from EC2, only on the captain's explicit word for that occasion: it lists the EC2 home's in-flight tasks, runs `consegna` there through SSM, runs `prendi` here, and stops the instance.
 
 No command overwrites unuploaded local `data/` changes silently.
+An upload is refused when `data/` is a symlink or holds none of the last synced files, and a download is refused before changing anything when a directory in `data/` is not replaceable; a copy left by a failed download is never pruned.
 `prendi` refuses over them until `--replace-local`, and every download first copies the previous `data/` under `state/handoff-backups/`, so wanted changes can be merged back by hand; `bin/fm-handoff.sh diff` lists them and compares with the bucket copy.
 After taking the helm, rerun `bin/fm-session-start.sh` so the session acquires the lock.
 
