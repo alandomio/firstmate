@@ -262,8 +262,11 @@ work_range() { # <worktree> <base-branch> [<head>]
 git_lines() { # <worktree> <from> <to>: JSON object or null
   local wt=$1 from=$2 to=$3
   [ -n "$from" ] && [ -n "$to" ] || { echo null; return 0; }
-  git -C "$wt" rev-parse --verify --quiet "$from^{commit}" >/dev/null 2>&1 \
-    && git -C "$wt" rev-parse --verify --quiet "$to^{commit}" >/dev/null 2>&1 || { echo null; return 0; }
+  if ! git -C "$wt" rev-parse --verify --quiet "$from^{commit}" >/dev/null 2>&1 \
+    || ! git -C "$wt" rev-parse --verify --quiet "$to^{commit}" >/dev/null 2>&1; then
+    echo null
+    return 0
+  fi
   git -C "$wt" diff --numstat -z "$from" "$to" 2>/dev/null | jq -Rsc '
     split("\u0000") as $t
     | (reduce range(0; $t | length) as $i ({skip: 0, f: []};
