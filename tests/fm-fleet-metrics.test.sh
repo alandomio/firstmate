@@ -160,6 +160,26 @@ test_missing_rate_is_unknown_cost() {
   pass "a consumed usage category without a rate makes the cost unknown"
 }
 
+test_claude_subagent_usage_counted() {
+  local h dir
+  h=$(make_home subagent)
+  dir="$h/claude/projects/$(claude_dir "$h/my_wt")"
+  # Claude Code keeps a subagent's usage only in <session>/subagents/; m1 is
+  # the parent's own message, repeated there as inherited context.
+  mkdir -p "$dir/s/subagents"
+  { head -n 1 "$dir/s.jsonl"
+    printf '%s\n' '{"timestamp":"2026-10-01T00:00:02.000Z","isSidechain":true,"message":{"id":"m2","model":"claude-haiku-x","usage":{"input_tokens":100,"output_tokens":7,"cache_read_input_tokens":200,"cache_creation_input_tokens":300}}}' \
+      '{"timestamp":"2026-09-01T00:00:00.000Z","isSidechain":true,"message":{"id":"m0","model":"claude-haiku-x","usage":{"input_tokens":9999,"output_tokens":9999}}}'
+  } > "$dir/s/subagents/agent-a1.jsonl"
+  printf '%s\n' '{"claude-opus-5-5":{"input":10,"output":50,"cache_read":1,"cache_write":12},"claude-haiku-x":{"input":2,"output":10,"cache_read":0.5,"cache_write":3}}' > "$h/config/fleet-metrics-prices.json"
+  run_metrics "$h" record SW-1 || fail "record failed"
+  # m1 (10 20 30 40) once plus m2 (100 7 200 300); m0 predates the launch.
+  assert_equals "110 27 230 340" "$(summaries "$h" | jq -r '.tokens | "\(.input) \(.output) \(.cache_read) \(.cache_write)"')" "parent and subagent usage, each message once"
+  # 0.00161 for m1 plus (100*2 + 7*10 + 200*0.5 + 300*3) / 1e6 = 0.00127.
+  assert_equals 0.00288 "$(summaries "$h" | jq -r '.cost_usd_est * 1e8 | round / 1e8')" "subagent usage priced at its own model"
+  pass "a Claude worker's subagent usage is counted and priced"
+}
+
 test_claude_pinned_account_root() {
   local h
   h=$(make_home pinned)
@@ -386,6 +406,7 @@ test_retry_appends_once_per_incarnation
 test_nm_rounds_reasons_and_repo_scope
 test_mixed_models_priced_per_message
 test_missing_rate_is_unknown_cost
+test_claude_subagent_usage_counted
 test_claude_pinned_account_root
 test_codex_sessions_summed_after_launch
 test_overlapping_decisions_wait

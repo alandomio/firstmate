@@ -162,8 +162,9 @@ claude_tokens() { # <worktree> <start-epoch> <claude-root>: JSON object or null
   key=$(printf '%s' "$wt" | sed 's/[^A-Za-z0-9]/-/g')
   dir="$3/projects/$key"
   [ -d "$dir" ] || { echo null; return 0; }
+  # Recursive: a subagent's usage is only in <session>/subagents/*.jsonl.
   # One usage per message id (the transcript repeats an id per content block).
-  find "$dir" -maxdepth 1 -name '*.jsonl' -print0 2>/dev/null \
+  find "$dir" -name '*.jsonl' -print0 2>/dev/null \
     | xargs -0 cat 2>/dev/null \
     | jq -sc --argjson start "${start:-0}" '
         def u: {input: (.input_tokens // 0), output: (.output_tokens // 0),
