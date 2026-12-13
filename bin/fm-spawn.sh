@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Spawn a direct report: a crewmate in a treehouse or Orca worktree, or a
 # secondmate in its isolated firstmate home.
-# Usage: fm-spawn.sh <task-id> <project-dir> --mode <no-mistakes|direct-PR|local-only> --yolo <on|off> [--branch-prefix <prefix>] [--base-branch <branch>] [--harness <name>|harness|launch-command] [--model <name>] [--effort <level>] [--advisor <model>[:<effort>]] [--backend <name>] [--herdr-resume-lock-wait]
-#        fm-spawn.sh <task-id> <project-dir> --scout [--base-branch <branch>] [--harness <name>|harness|launch-command] [--model <name>] [--effort <level>] [--advisor <model>[:<effort>]] [--backend <name>] [--herdr-resume-lock-wait]
+# Usage: fm-spawn.sh <task-id> <project-dir> --mode <no-mistakes|direct-PR|local-only> --yolo <on|off> [--branch-prefix <prefix>] [--base-branch <branch>] [--harness <name>|harness|launch-command] [--model <name>] [--effort <level>] [--advisor <model>[:<effort>]] [--complexity <S|M|L|XL>:<type>] [--backend <name>] [--herdr-resume-lock-wait]
+#        fm-spawn.sh <task-id> <project-dir> --scout [--base-branch <branch>] [--harness <name>|harness|launch-command] [--model <name>] [--effort <level>] [--advisor <model>[:<effort>]] [--complexity <S|M|L|XL>:<type>] [--backend <name>] [--herdr-resume-lock-wait]
 #        fm-spawn.sh <task-id> [<firstmate-home>] [--harness <name>|harness|launch-command] [--model <name>] [--effort <level>] [--backend <name>] --secondmate
 #   --mode and --yolo are this task's delivery contract, REQUIRED for every ship
 #   spawn and refused on --scout and --secondmate spawns. Firstmate resolves both
@@ -115,6 +115,10 @@
 #   build agent's variant, keyed to the resolved model, inside the
 #   OPENCODE_CONFIG_CONTENT JSON its launch already carries (config schema
 #   verified on opencode 1.18.32); without a model the axis is recorded but omitted.
+#   --complexity <S|M|L|XL>:<fix|feature|UI|infrastructure|API|migration> is
+#   firstmate's dispatch-time estimate, recorded as complexity= in the task
+#   metadata so teardown's summary row can measure the estimate error
+#   (docs/fleet-ledger.md owns the grammar). Optional; absent means unknown.
 #   --advisor <model>[:<effort>] is the opt-in per-turn advisor axis: a stronger
 #   reviewer model firstmate resolved from a dispatch profile's "advisor" field
 #   (docs/configuration.md "Crew dispatch profiles" owns the schema). Accepted
@@ -836,6 +840,7 @@ HARNESS_ARG=
 MODEL=
 EFFORT=
 ADVISOR_ARG=
+COMPLEXITY_ARG=
 BACKEND_ARG=
 MODE=
 YOLO=
@@ -845,6 +850,7 @@ HARNESS_SET=0
 MODEL_SET=0
 EFFORT_SET=0
 ADVISOR_SET=0
+COMPLEXITY_SET=0
 BACKEND_SET=0
 MODE_SET=0
 YOLO_SET=0
@@ -885,6 +891,10 @@ for a in "$@"; do
     advisor)
       ADVISOR_ARG=$a
       ADVISOR_SET=1
+      ;;
+    complexity)
+      COMPLEXITY_ARG=$a
+      COMPLEXITY_SET=1
       ;;
     backend)
       BACKEND_ARG=$a
@@ -954,6 +964,11 @@ for a in "$@"; do
     ADVISOR_ARG=${a#--advisor=}
     ADVISOR_SET=1
     ;;
+  --complexity) want_value=complexity ;;
+  --complexity=*)
+    COMPLEXITY_ARG=${a#--complexity=}
+    COMPLEXITY_SET=1
+    ;;
   --backend) want_value=backend ;;
   --backend=*)
     BACKEND_ARG=${a#--backend=}
@@ -1012,6 +1027,18 @@ done
   echo "error: --advisor requires a non-empty value" >&2
   exit 1
 }
+[ "$COMPLEXITY_SET" -eq 0 ] || [ -n "$COMPLEXITY_ARG" ] || {
+  echo "error: --complexity requires a non-empty value" >&2
+  exit 1
+}
+if [ -n "$COMPLEXITY_ARG" ]; then
+  # docs/fleet-ledger.md owns the grammar.
+  "$(dirname "${BASH_SOURCE[0]}")/fm-fleet-metrics.sh" check-complexity "$COMPLEXITY_ARG" || exit 1
+  { [ "$RELAUNCH" -eq 0 ] && [ "${KIND:-}" != secondmate ]; } || {
+    echo "error: --complexity is for fresh ship or scout spawns; a relaunch keeps the recorded estimate" >&2
+    exit 1
+  }
+fi
 [ "$BACKEND_SET" -eq 0 ] || [ -n "$BACKEND_ARG" ] || {
   echo "error: --backend requires a non-empty value" >&2
   exit 1
@@ -1885,6 +1912,10 @@ if [ "${#POS[@]}" -gt 0 ] && [ "${POS[0]}" != "$idpart" ] && case "$idpart" in *
     echo "error: config/crew-dispatch.json is active - pass an explicit harness resolved from the dispatch rules (the consultation backstop, so the rules are never silently skipped)." >&2
     exit 1
   fi
+  [ -z "$COMPLEXITY_ARG" ] || {
+    echo "error: --complexity is a per-task estimate; spawn each task on its own with its own --complexity instead of a batch" >&2
+    exit 1
+  }
   rc=0
   shared_args=()
   [ -z "$HARNESS_ARG" ] || shared_args+=(--harness "$HARNESS_ARG")
@@ -5993,6 +6024,9 @@ preserve_relaunch_meta() {
   # advisor= only when a profile carried it, so an advisor-free record is
   # byte-identical to one written before this axis existed.
   [ -z "$ADVISOR_ARG" ] || echo "advisor=$ADVISOR_ARG"
+  # complexity=<S|M|L|XL>:<type>, firstmate's dispatch-time estimate (D2 of the
+  # fleet metrics); only when passed, and kept by a relaunch like any unowned key.
+  [ -z "$COMPLEXITY_ARG" ] || echo "complexity=$COMPLEXITY_ARG"
   # The worker account pin, only when this home declares one, so an unpinned
   # task record stays byte-identical.
   [ -z "$WORKER_ACCOUNT" ] || echo "account=$WORKER_ACCOUNT_DECLARED"

@@ -13,7 +13,8 @@
 # The task's existing per-task control lock serializes the captain-hold check
 # through that fast-forward. A still-held or unreadable row refuses before the
 # merge, so a captain approval must be recorded as an `answer --release` before
-# this entrypoint is invoked. The lock ends when the fast-forward returns;
+# this entrypoint is invoked. The lock ends once the fast-forward
+# returns and, with the fleet ledger on, its landed range is saved;
 # docs/captain-hold-lifecycle.md owns the accepted merge-to-cleanup residual.
 # Usage: fm-merge-local.sh <task-id>
 set -eu
@@ -135,8 +136,18 @@ case "$hold_status" in
     exit 1
     ;;
 esac
+range=$(git -C "$PROJ" rev-parse "$DEFAULT" "$BRANCH" 2>/dev/null) || range=
 merge_status=0
 git -C "$PROJ" merge --ff-only "$BRANCH" >/dev/null || merge_status=$?
+# The fleet summary row's range (docs/fleet-ledger.md) is exactly what landed;
+# a repeat landing of an already landed branch keeps the range it recorded.
+if [ "$merge_status" -eq 0 ] && [ -e "${FM_CONFIG_OVERRIDE:-$FM_HOME/config}/fleet-ledger" ] \
+  && [ "${range%%$'\n'*}" != "${range#*$'\n'}" ] \
+  && META_LOCK=$(fm_meta_lock_path "$META"); then
+  fm_lock_acquire_wait "$META_LOCK"
+  printf 'metrics_range=%s\n' "${range/$'\n'/ }" >> "$META" || true
+  fm_lock_release "$META_LOCK" || true
+fi
 fm_lock_release "$MERGE_CONTROL_LOCK" || true
 MERGE_CONTROL_LOCK=
 [ "$merge_status" -eq 0 ] || exit "$merge_status"
