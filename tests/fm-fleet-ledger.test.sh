@@ -133,9 +133,9 @@ EOF
   assert_contains "$LEDGER_AFTER_POLL" '"state":"needs-decision"' "the watcher poll did not record the status lines"
   assert_absent "$HOME_DIR/state/.$TASK.fleet-ledger-offset" "cleanup left the task's ledger offset behind"
   # The terminal line "done: ready in branch" carries no time tag: its outcome
-  # counts, while its close time and the work time are unknown.
-  assert_equals '["done",null,null]' \
-    "$(ledger_rows 'select(.event == "task.summary") | [.outcome, .closed_at, .work_s]')" "untimed terminal outcome"
+  # counts, while the work time is unknown.
+  assert_equals '["done",null]' \
+    "$(ledger_rows 'select(.event == "task.summary") | [.outcome, .work_s]')" "untimed terminal outcome"
   pass "flag on: dispatch, polled status lines, the local merge after its task's pending lines, and cleanup are recorded in order"
 }
 
@@ -161,6 +161,41 @@ test_failed_local_landing_records_no_range() {
   assert_contains "$out" "index.lock" "the merge itself failed"
   assert_no_grep 'metrics_range=' "$HOME_DIR/state/$TASK.meta" "a landing that failed recorded its range"
   pass "a failed local landing records no landed range"
+}
+
+test_local_landing_keeps_cleanup_out_until_its_range_is_saved() {
+  local out landed
+  make_case on-merge-race on
+  out=$(in_home "$ROOT/bin/fm-spawn.sh" "$TASK" "$PROJ_DIR" --mode local-only --yolo off 2>&1) || fail "spawn failed: $out"
+  printf 'x\n' > "$WT_DIR/x.txt"
+  git -C "$WT_DIR" add x.txt
+  git -C "$WT_DIR" -c user.name=t -c user.email=t@example.invalid commit -qm x
+  landed=$(git -C "$WT_DIR" rev-parse HEAD)
+  printf 'done: ready in branch\n' >> "$HOME_DIR/state/$TASK.status"
+  (
+    export FM_HOME="$HOME_DIR" FM_STATE_OVERRIDE="$HOME_DIR/state"
+    # shellcheck source=bin/fm-wake-lib.sh
+    . "$ROOT/bin/fm-wake-lib.sh"
+    meta_lock=$(fm_meta_lock_path "$HOME_DIR/state/$TASK.meta")
+    fm_lock_acquire_wait "$meta_lock"
+    in_home "$ROOT/bin/fm-merge-local.sh" "$TASK" > "$HOME_DIR/merge.out" 2>&1 &
+    merge=$!
+    for _ in $(seq 1 200); do
+      [ "$(git -C "$PROJ_DIR" rev-parse HEAD)" != "$landed" ] || break
+      sleep 0.05
+    done
+    [ "$(git -C "$PROJ_DIR" rev-parse HEAD)" = "$landed" ] || { fm_lock_release "$meta_lock"; wait "$merge"; fail "the merge did not land: $(cat "$HOME_DIR/merge.out")"; }
+    # The landing now waits to save its range; cleanup must stay refused until it has.
+    sleep 1
+    out=$(in_home timeout 20 "$ROOT/bin/fm-teardown.sh" "$TASK" 2>&1)
+    fm_lock_release "$meta_lock"
+    wait "$merge" || fail "local merge failed: $(cat "$HOME_DIR/merge.out")"
+    assert_contains "$out" "another lifecycle action is already running" "cleanup must be refused until the landing saved its range"
+  ) || exit 1
+  out=$(in_home "$ROOT/bin/fm-teardown.sh" "$TASK" 2>&1) || fail "teardown failed: $out"
+  assert_equals 1 "$(ledger_rows 'select(.event == "task.summary") | .lines.files')" "the landed range is measured"
+  assert_absent "$HOME_DIR/state/$TASK.meta" "the landing recreated retired metadata"
+  pass "cleanup cannot run between a local landing and its saved range"
 }
 
 test_new_pr_head_drops_the_stale_range() {
@@ -345,6 +380,7 @@ test_flag_off_writes_nothing() {
 test_flag_on_records_the_task_lifecycle
 test_repeat_local_landing_keeps_the_landed_range
 test_failed_local_landing_records_no_range
+test_local_landing_keeps_cleanup_out_until_its_range_is_saved
 test_new_pr_head_drops_the_stale_range
 test_flag_on_records_a_pr_merge_once
 test_flag_on_records_a_pr_registration

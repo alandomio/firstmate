@@ -105,15 +105,15 @@ class_for_lines() {
 
 class_rank() { case "$1" in S) echo 1 ;; M) echo 2 ;; L) echo 3 ;; XL) echo 4 ;; *) echo '' ;; esac; }
 
-# status_times <status-file> <start-epoch> <kind>: prints "work_s captain_wait_s end_epoch outcome_state"
+# status_times <status-file> <start-epoch> <kind>: prints "work_s captain_wait_s outcome_state"
 # The captain wait is the union of the time any decision is open. Line times and
 # decision transitions follow bin/fm-classify-lib.sh, the owner of both rules;
 # a transition on a line with no time tag cannot be measured and is skipped.
 # The outcome is the last done or failed line whether or not it is timed; an
-# untimed one leaves the close time and work time unknown.
+# untimed or missing one leaves the work time unknown.
 status_times() {
-  local file=$1 start=${2:-0} kind=$3 line t verb was open='' resolve held since=0 wait=0 end='' terminal=0 last=null lastany=0 work
-  [ -f "$file" ] || { echo "null null null null"; return 0; }
+  local file=$1 start=${2:-0} kind=$3 line t verb was open='' resolve held since=0 wait=0 end='' last=null work
+  [ -f "$file" ] || { echo "null null null"; return 0; }
   resolve=${FM_CLASSIFY_RESOLVE_VERB:-$FM_CLASSIFY_RESOLVE_VERB_DEFAULT}
   held=${FM_CLASSIFY_CAPTAIN_HELD_VERB:-$FM_CLASSIFY_CAPTAIN_HELD_VERB_DEFAULT}
   while IFS= read -r line || [ -n "$line" ]; do
@@ -131,20 +131,17 @@ status_times() {
         fi
         ;;
     esac
-    case "$verb" in done|failed) terminal=1; end=$t; last=$verb ;; esac
-    [ -n "$t" ] || continue
-    lastany=$t
+    case "$verb" in done|failed) end=$t; last=$verb ;; esac
   done < "$file"
-  [ "$terminal" = 1 ] || [ "$lastany" -le 0 ] || end=$lastany
   if [ -z "$end" ]; then
     [ -z "$open" ] || wait=null
-    echo "null $wait null $last"
+    echo "null $wait $last"
     return 0
   fi
   [ -z "$open" ] || [ "$since" -le 0 ] || [ "$end" -le "$since" ] || wait=$((wait + end - since))
   work=null
   if [ "${start:-0}" -gt 0 ] && [ $((end - start - wait)) -ge 0 ]; then work=$((end - start - wait)); fi
-  echo "$work $wait $end $last"
+  echo "$work $wait $last"
 }
 
 # The Claude root the launch used (bin/fm-spawn.sh): a pinned account= names it,
@@ -307,7 +304,7 @@ meta_base_branch() { # <meta>
 build_row() { # <task> <owned>; prints the JSON members for task.summary
   local task=$1 owned=$2 meta="$STATE/$1.meta" status="$STATE/$1.status"
   local project harness model effort mode kind branch base wt gitdir start complexity est_class est_type launch
-  local work wait end outcome_state tokens cost nm range recorded landed lines out_class actual err ticket
+  local work wait outcome_state tokens cost nm range recorded landed lines out_class actual err ticket
   project=$(meta_get "$meta" project)
   harness=$(meta_get "$meta" harness); model=$(meta_get "$meta" model); effort=$(meta_get "$meta" effort)
   mode=$(meta_get "$meta" mode); kind=$(meta_get "$meta" kind); branch=$(meta_get "$meta" branch)
@@ -317,7 +314,7 @@ build_row() { # <task> <owned>; prints the JSON members for task.summary
   [ "$owned" = 1 ] || gitdir=$project
   complexity=$(meta_get "$meta" complexity); est_class=${complexity%%:*}; est_type=${complexity#*:}
   [ -n "$complexity" ] || { est_class=; est_type=; }
-  read -r work wait end outcome_state < <(status_times "$status" "$start" "${kind:-ship}")
+  read -r work wait outcome_state < <(status_times "$status" "$start" "${kind:-ship}")
   tokens=null
   [ "$owned" = 1 ] && case "$harness" in
     claude) tokens=$(claude_tokens "$wt" "$start" "$(claude_root "$meta")") ;;
@@ -360,7 +357,7 @@ build_row() { # <task> <owned>; prints the JSON members for task.summary
     --arg harness "$harness" --arg model "$model" --arg effort "$effort" \
     --argjson tokens "$tokens" --argjson cost "$cost" --argjson nm "$nm" --arg launch "$launch" \
     --argjson work "${work:-null}" --argjson wait "${wait:-null}" --argjson ci "${CI_WAIT_S:-null}" \
-    --argjson end "${end:-null}" --arg outcome "${outcome_state:-null}" \
+    --arg outcome "${outcome_state:-null}" \
     --argjson lines "$lines" --argjson actual "$actual" --argjson err "$err" \
     --arg est_class "$est_class" --arg est_type "$est_type" '
     def n: if . == "" or . == "null" then null else . end;
@@ -369,7 +366,7 @@ build_row() { # <task> <owned>; prints the JSON members for task.summary
       launch: ($launch | n),
       tokens: ($tokens | del(.by_model)), cost_usd_est: $cost,
       nm_rounds: (if $nm == null then null else $nm | {review_rounds, fix_rounds, reasons} end),
-      work_s: $work, ci_wait_s: $ci, captain_wait_s: $wait, closed_at: $end,
+      work_s: $work, ci_wait_s: $ci, captain_wait_s: $wait,
       lines: $lines,
       complexity: { estimated: ($est_class | n), type: ($est_type | n), actual: $actual, error: $err },
       outcome: ($outcome | n) }'

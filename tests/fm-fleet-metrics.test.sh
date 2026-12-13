@@ -285,8 +285,12 @@ test_untimed_terminal_outcome() {
   h=$(make_home untimed)
   printf 'working [at=1790000100]: a\ndone: ok\n' > "$h/state/SW-1.status"
   run_metrics "$h" record SW-1 || fail "record failed"
-  assert_equals '["done",null,null]' "$(summaries "$h" | jq -c '[.outcome, .closed_at, .work_s]')" "untimed terminal line"
-  pass "an untimed terminal line keeps its outcome and leaves its times unknown"
+  assert_equals '["done",null]' "$(summaries "$h" | jq -c '[.outcome, .work_s]')" "untimed terminal line"
+  printf 'working [at=1790000100]: a\nneeds-decision [at=1790000200] [key=k]: q\n' > "$h/state/SW-1.status"
+  set_meta "$h" spawn_gen s1790000000.2.1
+  run_metrics "$h" record SW-1 || fail "record failed"
+  assert_equals '[null,null,null]' "$(summaries "$h" | tail -n1 | jq -c '[.outcome, .work_s, .captain_wait_s]')" "a task closed with no terminal line has no known end"
+  pass "an untimed or missing terminal line leaves the times unknown"
 }
 
 test_rename_counts_both_paths() {
