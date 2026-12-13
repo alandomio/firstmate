@@ -118,7 +118,7 @@
 #   --complexity <S|M|L|XL>:<fix|feature|UI|infrastructure|API|migration> is
 #   firstmate's dispatch-time estimate, recorded as complexity= in the task
 #   metadata so teardown's summary row can measure the estimate error
-#   (bin/fm-fleet-metrics.sh owns the grammar). Optional; absent means unknown.
+#   (docs/fleet-ledger.md owns the grammar). Optional; absent means unknown.
 #   --advisor <model>[:<effort>] is the opt-in per-turn advisor axis: a stronger
 #   reviewer model firstmate resolved from a dispatch profile's "advisor" field
 #   (docs/configuration.md "Crew dispatch profiles" owns the schema). Accepted
@@ -1032,7 +1032,7 @@ done
   exit 1
 }
 if [ -n "$COMPLEXITY_ARG" ]; then
-  # The grammar is owned by bin/fm-fleet-metrics.sh (docs/fleet-ledger.md).
+  # docs/fleet-ledger.md owns the grammar.
   "$(dirname "${BASH_SOURCE[0]}")/fm-fleet-metrics.sh" check-complexity "$COMPLEXITY_ARG" || exit 1
   { [ "$RELAUNCH" -eq 0 ] && [ "${KIND:-}" != secondmate ]; } || {
     echo "error: --complexity is for fresh ship or scout spawns; a relaunch keeps the recorded estimate" >&2

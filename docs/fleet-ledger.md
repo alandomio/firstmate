@@ -8,7 +8,7 @@ It is the stable, documented hook for firstmate status; this page is its contrac
 Create the presence flag `config/fleet-ledger` in a firstmate home to turn the ledger on, and delete it to turn the ledger off.
 The flag is local, gitignored, per home, and not inherited by second mate homes, so each home that should publish a ledger needs its own flag.
 While the flag is absent, each producer performs one file-existence test and nothing else: no process starts and nothing is written.
-Turning it on is an operator step in the live home, not part of any change to this repository: after the change that adds a producer is merged, firstmate creates `config/fleet-ledger` in that home, and every task closed from then on gets its summary row.
+Turning it on is an operator step in the live home that no change to this repository performs; every ship or scout closed from then on gets its summary row.
 
 ## The file
 
@@ -89,7 +89,7 @@ The objective class is `S` up to 50 changed lines (added plus deleted), `M` up t
   - lines from workers whose instructions predate this, or that append without running the instruction's full command;
   - lines a remote second mate reports, which reach this home through firstmate's relay;
   - lines written while the immediate record fails, for example when the ledger file cannot be written.
-  Recording `task.pr_ready`, `task.merged`, or `task.cleaned_up` first records that task's pending status lines.
+  Recording `task.pr_ready`, `task.merged`, `task.summary`, or `task.cleaned_up` first records that task's pending status lines.
 - Captured status lines are delivered at least once unless a write fails or a crash loses unflushed records: an interrupted capture can repeat records, so a reader that must not double-count should tolerate duplicates.
 - A status record can appear just before its task's `task.dispatched` record when the worker writes a status line in the moment between its launch and that record.
 - When a home turns the ledger on, status lines already in a live task's log are recorded on that task's next capture (which may be a worker status command, PR registration, merge, cleanup, or monitor poll); tasks dispatched or cleaned up while the flag was absent have no record of that.
@@ -106,7 +106,8 @@ The objective class is `S` up to 50 changed lines (added plus deleted), `M` up t
 - Writes are plain appends with no forced flush to disk, so a machine crash can lose the newest records.
 - The file is never rotated and grows until truncated.
   To truncate it, stop reading, then empty it with `: > state/fleet-ledger.jsonl`; later records append to the empty file.
-- The ledger copies status text verbatim from the home's `state/` directory and adds no scrubbing, so give its readers exactly the trust you give `state/`.
+- The ledger copies status text verbatim from the home's `state/` directory, and summary rows copy the start of each gate finding's description from the no-mistakes database.
+  It adds no scrubbing to either, so give its readers the trust you give `state/` and that database.
 
 ## Not included
 

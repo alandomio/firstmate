@@ -18,7 +18,8 @@
 # record is called by bin/fm-teardown.sh before it ends the task's leftover
 # processes, because the task's head is read from its worktree and ending the
 # pane's treehouse shell resets that worktree. While
-# config/fleet-ledger is absent it does nothing. It never fails the caller.
+# config/fleet-ledger is absent it does nothing. A row it cannot record exits
+# nonzero with a message, and teardown continues.
 # The write goes through bin/fm-fleet-ledger.sh, which owns the lock and format
 # and appends at most one row per task launch (the row's launch member).
 # range is called when the ship reports ready (bin/fm-pr-check.sh), so a row
