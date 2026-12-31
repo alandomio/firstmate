@@ -6466,6 +6466,29 @@ test_heartbeat_no_change_absorbed() {
   pass "a heartbeat with no captain-relevant change is absorbed and backs off the cadence"
 }
 
+test_heartbeat_retries_an_unfinished_cleanup() {
+  local dir state fakebin out pid i folder
+  dir=$(make_case heartbeat-cleanup); state="$dir/state"; fakebin="$dir/fakebin"; out="$dir/watch.out"
+  folder="$dir/left-behind"
+  mkdir -p "$folder" "$state/cleanup-retry"
+  printf '{"id": "gone-task", "home": "x", "state": "%s", "started": 0, "entries": [{"kind": "path", "value": "%s"}]}\n' \
+    "$state" "$folder" > "$state/cleanup-retry/gone-task.0.json"
+  PATH="$fakebin:$PATH" FM_STATE_OVERRIDE="$state" FM_POLL=1 FM_SIGNAL_GRACE=1 \
+    FM_CHECK_INTERVAL=999999 FM_HEARTBEAT=1 "$WATCH" > "$out" &
+  pid=$!
+  i=0
+  while [ "$i" -lt 300 ] && [ -e "$state/cleanup-retry/gone-task.0.json" ]; do
+    kill -0 "$pid" 2>/dev/null || break
+    sleep 0.1
+    i=$((i + 1))
+  done
+  reap "$pid"
+  [ ! -e "$folder" ] || fail "the heartbeat did not finish the queued cleanup: $(cat "$state/cleanup-retry/last.log" 2>/dev/null)"
+  [ ! -e "$state/cleanup-retry/gone-task.0.json" ] || fail "a finished cleanup stayed queued"
+  [ ! -s "$out" ] || fail "a queued cleanup woke firstmate: $(cat "$out")"
+  pass "a heartbeat finishes a cleanup that a teardown could not"
+}
+
 test_heartbeat_backstop_surfaces_a_masked_status() {
   local dir state fakebin out sig pid
   dir=$(make_case heartbeat-masked); state="$dir/state"; fakebin="$dir/fakebin"
@@ -7117,6 +7140,7 @@ test_procevent_surface_serializes_with_drain
 test_procevent_surface_crash_boundaries
 test_procevent_marker_failure_exits_and_replays
 test_heartbeat_no_change_absorbed
+test_heartbeat_retries_an_unfinished_cleanup
 test_heartbeat_backstop_surfaces_unsurfaced_status
 test_heartbeat_backstop_surfaces_a_masked_status
 test_beacon_stays_fresh_while_absorbing

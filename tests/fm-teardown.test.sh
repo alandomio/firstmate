@@ -5690,6 +5690,66 @@ test_missing_adapter_sibling_refuses_before_cleanup
 test_forced_child_missing_adapter_sibling_refuses_before_cleanup
 test_forced_secondmate_own_missing_adapter_sibling_refuses_before_child_cleanup
 test_retained_sources_still_reach_the_ordinary_refusal
+# What the task left in Docker (bin/fm-task-cleanup.sh owns the rules, and
+# tests/fm-task-cleanup.test.sh proves them): here only teardown's side of it.
+prepare_docker_leftovers() {  # <case-dir>
+  local case_dir=$1
+  mkdir -p "$case_dir/docker"
+  cp "$ROOT/tests/fake-docker.py" "$case_dir/fakebin/docker"
+  chmod +x "$case_dir/fakebin/docker"
+  echo '{"container": [], "volume": [], "network": [], "image": []}' > "$case_dir/docker/state.json"
+  env -u DOCKER_HOST -u DOCKER_CONTEXT DOCKER_CONFIG="$case_dir/docker" FAKE_DOCKER="$case_dir/docker" \
+    FM_ROOT_OVERRIDE="$ROOT" FM_STATE_OVERRIDE="$case_dir/state" PATH="$case_dir/fakebin:$PATH" \
+    bash -c '"$1/bin/fm-task-cleanup.sh" prepare task-x1 "$2/wt" && "$2/state/task-x1.shims/docker" run -d --name leftover base:1' \
+    _ "$ROOT" "$case_dir" || fail "docker leftovers fixture failed"
+}
+
+run_teardown_with_docker() {  # <case-dir> [args...]
+  local case_dir=$1
+  ( unset DOCKER_HOST DOCKER_CONTEXT
+    export DOCKER_CONFIG="$case_dir/docker" FAKE_DOCKER="$case_dir/docker"
+    run_teardown "$@" )
+}
+
+test_teardown_cleans_docker_leftovers_only_after_landing() {
+  local case_dir rc
+  case_dir=$(make_case docker-leftovers)
+  write_meta "$case_dir" no-mistakes ship
+  wt_commit_file "$case_dir" feature.txt hello "work not landed yet"
+  prepare_docker_leftovers "$case_dir"
+
+  run_teardown_with_docker "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr"; rc=$?
+  expect_code 1 "$rc" "docker-leftovers: unlanded work should still refuse"
+  assert_grep leftover "$case_dir/docker/state.json" "docker-leftovers: a refused teardown removed a container"
+  assert_present "$case_dir/state/task-x1.leftovers" "docker-leftovers: a refused teardown dropped the manifest"
+
+  git -C "$case_dir/wt" push -q origin fm/task-x1
+  git -C "$case_dir/project" fetch -q origin
+  run_teardown_with_docker "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr"; rc=$?
+  expect_code 0 "$rc" "docker-leftovers: landed work should tear down: $(cat "$case_dir/stderr")"
+  assert_no_grep leftover "$case_dir/docker/state.json" "docker-leftovers: the task's container survived"
+  assert_grep "cleanup task-x1: removed 1 container (leftover)" "$case_dir/stdout" "docker-leftovers: no report line"
+  assert_absent "$case_dir/state/task-x1.leftovers" "docker-leftovers: the manifest survived"
+  assert_absent "$case_dir/state/task-x1.shims" "docker-leftovers: the docker command survived"
+  pass "teardown removes the task's Docker objects, and only once its work has landed"
+}
+
+test_teardown_completes_while_docker_hangs() {
+  local case_dir rc
+  case_dir=$(make_case docker-hangs)
+  write_meta "$case_dir" no-mistakes ship
+  prepare_docker_leftovers "$case_dir"
+  touch "$case_dir/docker/hang"
+  FM_CLEANUP_DOCKER_TIMEOUT=1 run_teardown_with_docker "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr"; rc=$?
+  expect_code 0 "$rc" "docker-hangs: teardown should complete: $(cat "$case_dir/stderr")"
+  assert_absent "$case_dir/state/task-x1.meta" "docker-hangs: the task record survived"
+  assert_grep "to retry docker objects" "$case_dir/stdout" "docker-hangs: the pending part is not reported"
+  ls "$case_dir"/state/cleanup-retry/task-x1.*.json >/dev/null 2>&1 || fail "docker-hangs: nothing was queued for a retry"
+  pass "a hanging docker is reported and queued while teardown completes"
+}
+
+test_teardown_cleans_docker_leftovers_only_after_landing
+test_teardown_completes_while_docker_hangs
 test_local_only_fork_remote_allows
 test_teardown_closes_the_backlog_item_itself
 test_teardown_closes_a_gerrit_task_with_its_change_url_as_a_note

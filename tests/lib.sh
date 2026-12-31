@@ -124,6 +124,14 @@ pass() {
 FM_TEST_CLAUDE_TOOLS_FLAG='--tools=Bash,Read,Edit,Write,Grep,Glob,Skill,ToolSearch,Agent,Monitor,TodoWrite,WebFetch,WebSearch,BashOutput,KillShell,TaskOutput,TaskStop,NotebookEdit,TaskCreate,TaskGet,TaskList,TaskUpdate '
 FM_TEST_CLAUDE_DENY_JSON=',"deniedMcpServers":[{"serverName":"claude.ai Gmail"},{"serverName":"claude.ai Google Drive"},{"serverName":"claude.ai Google Calendar"},{"serverName":"claude.ai Google Sheets"},{"serverName":"claude.ai Notion"},{"serverName":"claude.ai Trello"},{"serverName":"claude.ai Claude Docs"},{"serverName":"claude.ai Context7"},{"serverName":"homeassistant"}]'
 
+# fm_test_launch_marks <canonical-state-dir> <id>
+# The task-cleanup exports (bin/fm-task-cleanup.sh) a ship or scout launch
+# carries; the marking docker command exists only where docker is installed.
+fm_test_launch_marks() {
+  [ ! -x "$1/$2.shims/docker" ] || printf "export PATH='%s':\"\$PATH\"; " "$1/$2.shims"
+  printf "export FM_TASK_LEFTOVERS='%s'; " "$1/$2.leftovers"
+}
+
 fm_test_launch_git_prefix() {  # <launch>
   local launch=$1 helper tail end=' || return 1 2>/dev/null || exit 1; '
   case "$launch" in

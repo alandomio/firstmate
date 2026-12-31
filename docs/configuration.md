@@ -670,6 +670,15 @@ The optional local, gitignored `config/pipeline-spend` presence flag opts this h
 When the flag is absent, teardown skips recording and the recorder exits before reading task metadata, no-mistakes state, or the spend ledger.
 An existing ledger is left untouched while recording is disabled.
 
+## Task cleanup limits (config/cleanup-protected, config/cleanup-roots)
+
+Closing a task removes the Docker objects and temporary folders that provably belong to it, with no opt-in.
+Two optional local, gitignored files adjust what it may touch, one entry per line with `#` comments, and neither is inherited by secondmate homes.
+`config/cleanup-protected` lists shell patterns of Docker names that are never removed, on top of the built-in shared services; list a machine's shared databases there.
+`config/cleanup-roots` adds folders under which a worker may record a path for removal, on top of `/tmp`, `/var/tmp`, and `~/.android/avd`.
+`bin/fm-task-cleanup.sh leftovers` lists older leftovers without a mark and deletes nothing.
+[`bin/fm-task-cleanup.sh`](../bin/fm-task-cleanup.sh)'s header owns the marks, the removal rules, the time limits, and the commands.
+
 ## Jira backlog sync (config/jira-backlog.json)
 
 The optional local, gitignored `config/jira-backlog.json` opts this home into a one-way Jira -> backlog alignment keyed on the Jira key, so the dashboard plan carries Jira epics, parents, and due dates while Jira stays the everyday tracker.
@@ -3017,6 +3026,9 @@ FM_CODEX_WATCH_CHECKPOINT_AWAY=3600  # requested away checkpoint bound on a home
 FM_CREW_STATE_NM_TIMEOUT=10   # seconds allowed per no-mistakes query inside fm-crew-state.sh, and per state-database run-inventory read behind a capped AXI overview
 FM_TEARDOWN_NM_TIMEOUT=10    # seconds allowed per no-mistakes query or abort inside fm-teardown.sh
 FM_TEARDOWN_PROCESS_SCAN_TIMEOUT_SECS=30   # whole seconds allowed per leftover-process scan inside fm-teardown.sh; a failed or capped lsof scan switches to reading /proc on Linux, and teardown refuses, --force included, only when that cannot answer either; the cap bounds scans that can be killed, and an lsof stuck in uninterruptible kernel sleep can still hold teardown past it
+FM_CLEANUP_DOCKER_TIMEOUT=20   # seconds allowed per docker call inside fm-task-cleanup.sh; past it the docker client is killed and the Docker part waits for a retry
+FM_CLEANUP_TOTAL_TIMEOUT=120   # seconds allowed for the cleanup of one task
+FM_CLEANUP_SIZE_TIMEOUT=3600   # seconds allowed for docker to measure volumes in fm-task-cleanup.sh leftovers --sizes
 FM_BEARINGS_QUOTA_TIMEOUT=20   # seconds bounding the one quota-axi read inside fm-bearings-quota.sh; a timeout degrades the board's quota panel to unavailable
 FM_CREW_STATE_RUNS_LIMIT=200  # plain runs-ledger rows scanned for fallback attribution; does not change the CLI's AXI overview window (selection owner: bin/fm-nm-run-lib.sh)
 FM_TEARDOWN_NM_RUNS_LIMIT=200  # recent no-mistakes run rows scanned to prove an unresolved-head parked run belongs to teardown's task

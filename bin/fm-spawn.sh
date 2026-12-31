@@ -5902,6 +5902,19 @@ elif [ "$KEEP_AI_TRAILERS" = 0 ]; then
   GIT_HOOKS_INSTALLED=1
 fi
 
+# Ownership marks for what the worker leaves outside its worktree, so teardown
+# can remove exactly that; bin/fm-task-cleanup.sh's header owns the contract. A
+# failure costs only that cleanup, so it warns instead of refusing the launch.
+LEFTOVERS_PREPARED=0
+if [ "$KIND" = ship ] || [ "$KIND" = scout ]; then
+  if FM_HOME="$FM_HOME" FM_STATE_OVERRIDE="$STATE_REAL" FM_CONFIG_OVERRIDE="$CONFIG" \
+      "$FM_ROOT/bin/fm-task-cleanup.sh" prepare "$ID" "$WT"; then
+    LEFTOVERS_PREPARED=1
+  else
+    echo "warning: could not prepare cleanup marks for $ID; teardown will not remove Docker objects it creates" >&2
+  fi
+fi
+
 # Delivery posture recorded in meta so fm-teardown's safety check and the
 # validate/merge stages can branch on it. A ship task carries the explicit
 # per-task decision validated above; a secondmate's posture is fixed; a scout
@@ -6358,6 +6371,19 @@ fi
 # kill switch below it is an export statement, so it survives a compound raw
 # launch and the launch-env-allowlist `env -i` wrapper.
 LAUNCH="export FM_TASK_INBOX=$(shell_quote "$STATE_REAL/$ID.inbox"); $LAUNCH"
+# The cleanup marks (bin/fm-task-cleanup.sh) ride the same export channel. The
+# marking docker command exists only where Docker is installed.
+if [ "$LEFTOVERS_PREPARED" = 1 ]; then
+  LAUNCH="export FM_TASK_LEFTOVERS=$(shell_quote "$STATE_REAL/$ID.leftovers"); $LAUNCH"
+  if [ -x "$STATE_REAL/$ID.shims/docker" ]; then
+    LAUNCH="export PATH=$(shell_quote "$STATE_REAL/$ID.shims"):\"\$PATH\"; $LAUNCH"
+  fi
+fi
+# Claude Code keeps its session scratch under this folder instead of the shared
+# /tmp/claude-<uid>, so it goes away with the task's own temp root.
+if [ "$HARNESS" = claude ] && [ "$KIND" != secondmate ]; then
+  LAUNCH="export CLAUDE_CODE_TMPDIR=$(shell_quote "$TASK_TMP"); $LAUNCH"
+fi
 LAUNCH="export COMPACT_ADVISER_DISABLE=1; $LAUNCH"
 # When the live-harness gate has exported DISABLE_AUTOUPDATER into this spawn's
 # own environment, carry it into the launch command text so Claude Code's

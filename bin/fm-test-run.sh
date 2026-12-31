@@ -377,6 +377,7 @@ family_for_basename() {
     fm-host-mirror-live-e2e.test.sh|\
     fm-quota-array-dispatch-live-e2e.test.sh|fm-send-secondmate-marker-herdr-e2e.test.sh|\
     fm-send-inbox-doorbell-live-e2e.test.sh|\
+    fm-claude-cleanup-marks-live-e2e.test.sh|\
     fm-secondmate-busy-contract-live-e2e.test.sh|\
     fm-calm-claude-mod-plugin.test.sh|fm-calm-claude-mod-live-e2e.test.sh|\
     fm-calm-pi-queue-retention-live-e2e.test.sh|\
@@ -400,6 +401,7 @@ family_for_basename() {
       printf '%s\n' backend-dispatch
       ;;
     fm-check-unregister.test.sh|fm-pipeline-spend.test.sh|fm-task-feed.test.sh|fm-jira-backlog.test.sh|fm-pr-check-security.test.sh|\
+    fm-task-cleanup.test.sh|\
     fm-pr-merge.test.sh|fm-pr-reviewers.test.sh|fm-pr-state.test.sh|\
     fm-review-diff.test.sh|fm-teardown.test.sh|fm-x-mode.test.sh)
       printf '%s\n' pr-forge
@@ -1618,7 +1620,8 @@ families_for_changed_path() {
       ;;
     bin/fm-pr-*|bin/fm-merge-local.sh|bin/fm-teardown.sh|bin/fm-review-diff.sh|\
     bin/fm-x-*|bin/fm-check*|bin/fm-pipeline-spend.sh|bin/fm-task-feed.sh|bin/fm_task_feed*.py|\
-    bin/fm-jira-backlog.sh|bin/fm_jira_backlog.py)
+    bin/fm-jira-backlog.sh|bin/fm_jira_backlog.py|\
+    bin/fm-task-cleanup.sh|bin/fm_task_cleanup.py)
       printf '%s\n' pr-forge
       ;;
     bin/fm-nm-run-lib.sh)

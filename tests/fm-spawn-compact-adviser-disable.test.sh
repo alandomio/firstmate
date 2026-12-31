@@ -225,6 +225,32 @@ test_launch_exports_task_inbox() {
   pass "ship and secondmate launches export their absolute steering inbox as FM_TASK_INBOX"
 }
 
+# What the worker leaves outside its worktree must be provably its own
+# (bin/fm-task-cleanup.sh): Claude's scratch folder sits inside the task's temp
+# root, and docker resolves to the command that marks what it creates.
+test_launch_exports_cleanup_marks() {
+  local rec id=cleanup-marks-a1 out status seen state
+  rec=$(make_case cleanup-marks claude "$id")
+  read_case "$rec"
+  : > "$HOME_DIR/config/launch-env-allowlist"
+  printf '#!/bin/sh\necho real-docker\n' > "$FAKEBIN_DIR/docker"
+  chmod +x "$FAKEBIN_DIR/docker"
+  out=$(run_case_spawn "$id" "$PROJ_DIR" --mode no-mistakes --yolo off)
+  status=$?
+  expect_code 0 "$status" "claude spawn should succeed: $out"
+  cat > "$FAKEBIN_DIR/claude" <<'SH'
+#!/bin/sh
+printf '%s|%s|%s|%s\n' "$CLAUDE_CODE_TMPDIR" "$FM_TASK_LEFTOVERS" "$(command -v docker)" "$(docker version)"
+SH
+  chmod +x "$FAKEBIN_DIR/claude"
+  seen=$(emitted_launch_env "$FAKEBIN_DIR" "$LAUNCH_LOG" "$PANE_LOG") || fail "the emitted claude launch failed to run"
+  state=$(cd "$HOME_DIR/state" && pwd -P)
+  assert_equals "/tmp/fm-$id|$state/$id.leftovers|$state/$id.shims/docker|real-docker" "$seen" \
+    "a claude worker must start with its cleanup marks in place"
+  rm -rf "/tmp/fm-$id"
+  pass "a claude launch carries the cleanup marks through the cleared environment"
+}
+
 # --- relaunch ---------------------------------------------------------------
 #
 # bin/fm-control.sh relaunch stops the agent and rebuilds the launch through
@@ -387,5 +413,6 @@ test_ship_allowlist_enabled
 test_launch_command_carries_the_switch_without_the_pane_export
 test_secondmate_launch
 test_launch_exports_task_inbox
+test_launch_exports_cleanup_marks
 test_relaunch_rebuilds_the_switch
 test_raw_compound_launch_command_carries_the_switch

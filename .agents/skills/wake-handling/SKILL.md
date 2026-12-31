@@ -33,6 +33,7 @@ Read the drain's whole output and never pipe it through `grep`, `cut`, `tail`, o
    A `check: secondmate <id> auto-relaunched` wake records a recovery that already completed - reconcile the mate's current state rather than relaunching again, and treat a repeat or a paused-bound wake as the signal to investigate why the mate keeps exiting.
    When the note needs a durable answer the submitter can read, publish it with `bin/fm-inbox.sh reply <id>` (the script header owns the reply contract) rather than leaving the answer only in this transcript.
 4. For `heartbeat:`, review the whole fleet from the structured fleet view, reconcile suspicious tasks and PR state, update the backlog under `backlog-management`, and never report an unchanged fleet as progress.
+   A file still in `state/cleanup-retry/` after repeated heartbeats means a closed task's Docker objects or folders remain: read its `last_error`, and fix that cause rather than deleting by hand.
 
 ## Wakes that belong to another owner
 

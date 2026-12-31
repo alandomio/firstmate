@@ -889,6 +889,15 @@ IFS= read -r -d '' PREVENTION_RULE <<'EOF' || true
 EOF
 PREVENTION_RULE=${PREVENTION_RULE%$'\n'}
 
+# What teardown may remove is owned by bin/fm-task-cleanup.sh's header; the
+# worker needs only how to leave a trail and what never to run.
+LEFTOVERS_RULE="8. Closing the task removes what it left outside the worktree, but only what is provably yours.
+   Plain \`docker\` and \`docker compose\` calls from your shell mark what they create by themselves; your temporary folder \`/tmp/fm-<task-id>/\` and, on the claude harness, your scratchpad are covered too.
+   Record anything else you create, one name at a time: \`$(shell_quote "$FM_ROOT/bin/fm-task-cleanup.sh") record path|container|volume|network|image NAME\` - a build or clone folder elsewhere under /tmp, an emulator device, the containers and volumes of a compose stack you gave your own project name, or an object made through /usr/bin/docker or the Docker API.
+   For something that must outlive the task, use the same command with \`keep\` instead of \`record\`, or add \`--label fm.keep=1\` to the container, and say so in your report.
+   While you work, remove your own containers with their volumes, by name: \`docker rm -f -v NAME\`.
+   Never run a Docker prune of any kind (system, volume, image, container, builder, network), not even from a script or a sub-agent: it deletes other tasks' data."
+
 if [ -n "$BASE_BRANCH" ]; then
   SETUP_BASE="You are in a disposable git worktree of $REPO, at a detached HEAD on a clean copy of its base branch.
 Base branch: $BASE_BRANCH"
@@ -959,6 +968,7 @@ $DECISION_CARD_ITEM
    A decision or blocker you opened stays open until a \`resolved\` line carrying its exact key lands; a later \`done:\` or \`working:\` line never closes it, even when the answer is what started that work.
    Firstmate's reply normally writes that closing line at answer time; when a blocker or wait clears WITHOUT a firstmate reply, append \`resolved [at=<epoch>]: {how it cleared}\` yourself (same \`[key=<slug>]\` if you opened it with one) as you resume.
 $SHARED_INFRA_RULE
+$LEFTOVERS_RULE
 
 $WAIT_BLOCK$INBOX_SECTION
 
@@ -1064,6 +1074,7 @@ $ASK_USER_BLOCK
    A decision or blocker you opened stays open until a \`resolved\` line carrying its exact key lands; a later \`done:\` or \`working:\` line never closes it, even when the answer is what started that work.
    Firstmate's reply normally writes that closing line at answer time; when a blocker or wait clears WITHOUT a firstmate reply, append \`resolved [at=<epoch>]: {how it cleared}\` yourself (same \`[key=<slug>]\` if you opened it with one) as you resume.
 $SHARED_INFRA_RULE
+$LEFTOVERS_RULE
 
 $WAIT_BLOCK$INBOX_SECTION
 
