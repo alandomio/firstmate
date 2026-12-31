@@ -5698,6 +5698,7 @@ prepare_docker_leftovers() {  # <case-dir>
   cp "$ROOT/tests/fake-docker.py" "$case_dir/fakebin/docker"
   chmod +x "$case_dir/fakebin/docker"
   echo '{"container": [], "volume": [], "network": [], "image": []}' > "$case_dir/docker/state.json"
+  # shellcheck disable=SC2016 # The child shell expands its own arguments.
   env -u DOCKER_HOST -u DOCKER_CONTEXT DOCKER_CONFIG="$case_dir/docker" FAKE_DOCKER="$case_dir/docker" \
     FM_ROOT_OVERRIDE="$ROOT" FM_STATE_OVERRIDE="$case_dir/state" PATH="$case_dir/fakebin:$PATH" \
     bash -c '"$1/bin/fm-task-cleanup.sh" prepare task-x1 "$2/wt" && "$2/state/task-x1.shims/docker" run -d --name leftover base:1' \

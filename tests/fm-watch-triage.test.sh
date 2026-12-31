@@ -6470,10 +6470,11 @@ test_heartbeat_retries_an_unfinished_cleanup() {
   local dir state fakebin out pid i folder
   dir=$(make_case heartbeat-cleanup); state="$dir/state"; fakebin="$dir/fakebin"; out="$dir/watch.out"
   folder="$dir/left-behind"
-  mkdir -p "$folder" "$state/cleanup-retry"
+  mkdir -p "$folder" "$state/cleanup-retry" "$dir/config"
+  printf '%s\n' "$dir" > "$dir/config/cleanup-roots"
   printf '{"id": "gone-task", "home": "x", "state": "%s", "started": 0, "entries": [{"kind": "path", "value": "%s"}]}\n' \
     "$state" "$folder" > "$state/cleanup-retry/gone-task.0.json"
-  PATH="$fakebin:$PATH" FM_STATE_OVERRIDE="$state" FM_POLL=1 FM_SIGNAL_GRACE=1 \
+  PATH="$fakebin:$PATH" FM_STATE_OVERRIDE="$state" FM_CONFIG_OVERRIDE="$dir/config" FM_POLL=1 FM_SIGNAL_GRACE=1 \
     FM_CHECK_INTERVAL=999999 FM_HEARTBEAT=1 "$WATCH" > "$out" &
   pid=$!
   i=0

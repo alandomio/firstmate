@@ -24,6 +24,8 @@ new_case() {
   cp "$ROOT/tests/fake-docker.py" "$CASE/bin/docker"
   cp "$ROOT/tests/fake-docker.py" "$CASE/bin/docker-compose"
   chmod +x "$CASE/bin/docker" "$CASE/bin/docker-compose"
+  # The suite's temp root need not be under /tmp (TMPDIR, macOS).
+  printf '%s\n' "$OUTSIDE" > "$FM_HOME/config/cleanup-roots"
   PATH="$CASE/bin:$BASE_PATH_FOR_TEST"
   echo '{"container": [], "volume": [], "network": [], "image": []}' > "$FAKE_DOCKER/state.json"
   : > "$FAKE_DOCKER/calls"
