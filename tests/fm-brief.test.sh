@@ -599,10 +599,12 @@ test_no_mistakes_review_round_limit() {
     "no-mistakes DOD must say how to fix only the serious findings"
   assert_grep "If there are none, answer \`--action approve\` and list the findings left open in your status line to firstmate." "$brief" \
     "no-mistakes DOD must approve and report the findings left open"
-  assert_grep "Never start round 6: append \`needs-decision\` with the open findings instead." "$brief" \
-    "no-mistakes DOD must escalate instead of starting round 6"
-  assert_grep "This does not change the ask-user rule above." "$brief" \
-    "no-mistakes DOD round limit must leave the ask-user rule in force"
+  assert_grep "read it with \`no-mistakes axi rounds --step review\`." "$brief" \
+    "no-mistakes DOD must say where the round number comes from"
+  assert_grep "A gate with an ask-user finding is escalated first, at any round: never ignore or approve past that finding on your own." "$brief" \
+    "no-mistakes DOD round limit must leave ask-user findings to escalation"
+  assert_grep "Never start round 6 without asking: write rule 6's decision card with the open findings, then append \`needs-decision [at=<epoch>] [key=nm-<run>-review]: card=<file> {question}\`." "$brief" \
+    "no-mistakes DOD must escalate with a keyed decision card instead of starting round 6"
 
   for mode in direct-PR local-only; do
     id="brief-rounds-$(printf '%s' "$mode" | tr '[:upper:]' '[:lower:]')"
