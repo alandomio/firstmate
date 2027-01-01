@@ -35,6 +35,10 @@ Retire a custom check only through `bin/fm-check-unregister.sh <id>` (or `bin/fm
 Tear down a ship task only after landing is confirmed.
 A teardown refusal for uncommitted or unlanded work is a stop-and-investigate result, never an obstacle to bypass.
 Never force teardown without explicit discard authority.
+Teardown also removes the Docker objects and temporary folders the task marked as its own, and prints one `cleanup <id>:` line with what was removed, the space freed, what was kept and why, and what is still to retry.
+A cleanup that could not finish never makes the teardown a failure, and the watcher retries it at each heartbeat; never finish it by hand with a Docker prune or a wildcard.
+A kept `repository` in that line is a clone with commits on no remote inside the task's temporary folder: decide with the captain whether that work matters before removing it.
+For leftovers without a mark, `bin/fm-task-cleanup.sh leftovers` lists size, age, and probable task and deletes nothing; put that list to the captain, and remove only what the captain names.
 After successful teardown, record completion, retain only the configured recent Done history, and re-evaluate queued work whose blockers and time gates have cleared.
 
 A secondmate is persistent and an empty queue is healthy.

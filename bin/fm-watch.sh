@@ -2791,6 +2791,17 @@ EOF
   return "$rc"
 }
 
+# Finish what a teardown could not remove (bin/fm-task-cleanup.sh owns the queue
+# and the time limits). Detached, so a slow Docker never holds the poll loop.
+retry_task_cleanups() {
+  local queued
+  for queued in "$STATE"/cleanup-retry/*.json; do
+    [ -f "$queued" ] || return 0
+    ( FM_HOME="$FM_HOME" FM_STATE_OVERRIDE="$STATE" "$SCRIPT_DIR/fm-task-cleanup.sh" retry </dev/null >"$STATE/cleanup-retry/last.log" 2>&1 & )
+    return 0
+  done
+}
+
 # Cheap heartbeat fleet-scan (the always-on twin of the daemon's catch-all). 0 if
 # any status log carries a captain-relevant event past the position already
 # surfaced to firstmate (.hb-surfaced-<task>). It walks every log rather than only
@@ -3816,6 +3827,7 @@ EOF
   hb=$(( HEARTBEAT * (1 << streak) ))
   [ "$hb" -gt "$HEARTBEAT_MAX" ] && hb=$HEARTBEAT_MAX
   if [ "$(age_of "$STATE/.last-heartbeat")" -ge "$hb" ]; then
+    retry_task_cleanups
     # Triage: in always-on mode a heartbeat is benign unless the cheap fleet-scan
     # turns up a captain-relevant status the per-wake path missed. Absorb the
     # no-change case (advance the schedule and back off exactly as wake() would,

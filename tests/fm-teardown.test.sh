@@ -5690,6 +5690,130 @@ test_missing_adapter_sibling_refuses_before_cleanup
 test_forced_child_missing_adapter_sibling_refuses_before_cleanup
 test_forced_secondmate_own_missing_adapter_sibling_refuses_before_child_cleanup
 test_retained_sources_still_reach_the_ordinary_refusal
+# What the task left in Docker (bin/fm-task-cleanup.sh owns the rules, and
+# tests/fm-task-cleanup.test.sh proves them): here only teardown's side of it.
+prepare_docker_leftovers() {  # <case-dir>
+  local case_dir=$1
+  mkdir -p "$case_dir/docker"
+  cp "$ROOT/tests/fake-docker.py" "$case_dir/fakebin/docker"
+  chmod +x "$case_dir/fakebin/docker"
+  echo '{"container": [], "volume": [], "network": [], "image": []}' > "$case_dir/docker/state.json"
+  # shellcheck disable=SC2016 # The child shell expands its own arguments.
+  env -u DOCKER_HOST -u DOCKER_CONTEXT DOCKER_CONFIG="$case_dir/docker" FAKE_DOCKER="$case_dir/docker" \
+    FM_ROOT_OVERRIDE="$ROOT" FM_STATE_OVERRIDE="$case_dir/state" PATH="$case_dir/fakebin:$PATH" \
+    bash -c '"$1/bin/fm-task-cleanup.sh" prepare task-x1 "$2/wt" && "$2/state/task-x1.shims/docker" run -d --name leftover base:1' \
+    _ "$ROOT" "$case_dir" || fail "docker leftovers fixture failed"
+}
+
+run_teardown_with_docker() {  # <case-dir> [args...]
+  local case_dir=$1
+  ( unset DOCKER_HOST DOCKER_CONTEXT
+    export DOCKER_CONFIG="$case_dir/docker" FAKE_DOCKER="$case_dir/docker"
+    run_teardown "$@" )
+}
+
+test_teardown_cleans_docker_leftovers_only_after_landing() {
+  local case_dir rc
+  case_dir=$(make_case docker-leftovers)
+  write_meta "$case_dir" no-mistakes ship
+  wt_commit_file "$case_dir" feature.txt hello "work not landed yet"
+  prepare_docker_leftovers "$case_dir"
+
+  run_teardown_with_docker "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr"; rc=$?
+  expect_code 1 "$rc" "docker-leftovers: unlanded work should still refuse"
+  assert_grep leftover "$case_dir/docker/state.json" "docker-leftovers: a refused teardown removed a container"
+  assert_present "$case_dir/state/task-x1.leftovers" "docker-leftovers: a refused teardown dropped the manifest"
+
+  git -C "$case_dir/wt" push -q origin fm/task-x1
+  git -C "$case_dir/project" fetch -q origin
+  run_teardown_with_docker "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr"; rc=$?
+  expect_code 0 "$rc" "docker-leftovers: landed work should tear down: $(cat "$case_dir/stderr")"
+  assert_no_grep leftover "$case_dir/docker/state.json" "docker-leftovers: the task's container survived"
+  assert_grep "cleanup task-x1: removed 1 container (leftover)" "$case_dir/stdout" "docker-leftovers: no report line"
+  assert_absent "$case_dir/state/task-x1.leftovers" "docker-leftovers: the manifest survived"
+  assert_absent "$case_dir/state/task-x1.shims" "docker-leftovers: the docker command survived"
+  pass "teardown removes the task's Docker objects, and only once its work has landed"
+}
+
+test_teardown_completes_while_docker_hangs() {
+  local case_dir rc
+  case_dir=$(make_case docker-hangs)
+  write_meta "$case_dir" no-mistakes ship
+  prepare_docker_leftovers "$case_dir"
+  touch "$case_dir/docker/hang"
+  FM_CLEANUP_DOCKER_TIMEOUT=1 run_teardown_with_docker "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr"; rc=$?
+  expect_code 0 "$rc" "docker-hangs: teardown should complete: $(cat "$case_dir/stderr")"
+  assert_absent "$case_dir/state/task-x1.meta" "docker-hangs: the task record survived"
+  assert_grep "to retry docker objects" "$case_dir/stdout" "docker-hangs: the pending part is not reported"
+  ls "$case_dir"/state/cleanup-retry/task-x1.*.json >/dev/null 2>&1 || fail "docker-hangs: nothing was queued for a retry"
+  pass "a hanging docker is reported and queued while teardown completes"
+}
+
+test_teardown_leaves_an_unpushed_clone_in_the_task_folder() {
+  local case_dir rc own=/tmp/fm-task-x1
+  mkdir "$own" 2>/dev/null || fail "unpushed-clone: $own is in use, run again later"
+  case_dir=$(make_case unpushed-clone)
+  write_meta "$case_dir" no-mistakes ship
+  printf 'tasktmp=%s\n' "$own" >> "$case_dir/state/task-x1.meta"
+  git init -q "$own/clone"
+  git -C "$own/clone" remote add origin https://example.invalid/x.git
+  git -C "$own/clone" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m work
+  echo scratch > "$own/scratch"
+  run_teardown "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr"; rc=$?
+  expect_code 0 "$rc" "unpushed-clone: teardown should complete: $(cat "$case_dir/stderr")"
+  assert_present "$own/clone/.git/HEAD" "unpushed-clone: the clone was removed"
+  assert_absent "$own/scratch" "unpushed-clone: the scratch beside it stayed"
+  assert_absent "$case_dir/state/task-x1.meta" "unpushed-clone: the task record survived"
+  assert_grep "repository $own/clone (has commits that are on no remote)" "$case_dir/stdout" "unpushed-clone: not reported"
+  rm -rf "$own"
+  pass "teardown keeps and reports a clone with unpushed commits in the task's folder"
+}
+
+# The search for unpushed commits did not run: another cleanup holds the lock, or
+# the command itself fails.
+test_teardown_keeps_the_task_folder_it_could_not_search() {
+  local why case_dir rc holder own=/tmp/fm-task-x1
+  for why in busy broken; do
+    mkdir "$own" 2>/dev/null || fail "$why: $own is in use, run again later"
+    case_dir=$(make_case "unsearched-$why")
+    write_meta "$case_dir" no-mistakes ship
+    printf 'tasktmp=%s\n' "$own" >> "$case_dir/state/task-x1.meta"
+    git init -q "$own/clone"
+    git -C "$own/clone" remote add origin https://example.invalid/x.git
+    git -C "$own/clone" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m work
+    holder=
+    if [ "$why" = busy ]; then
+      mkdir -p "$case_dir/state/cleanup-retry"
+      python3 -c 'import fcntl, sys, time
+lock = open(sys.argv[1], "w"); fcntl.flock(lock, fcntl.LOCK_EX); open(sys.argv[2], "w"); time.sleep(120)' \
+        "$case_dir/state/cleanup-retry/.lock" "$case_dir/held" &
+      holder=$!
+      while [ ! -e "$case_dir/held" ]; do kill -0 "$holder" || fail "busy: the lock holder died"; sleep 0.1; done
+    else
+      : > "$case_dir/state/cleanup-retry"  # a file where the queue belongs
+    fi
+    FM_CLEANUP_LOCK_TIMEOUT=1 run_teardown "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr"; rc=$?
+    [ -z "$holder" ] || { kill "$holder"; wait "$holder" 2>/dev/null; }
+    expect_code 0 "$rc" "$why: teardown should complete: $(cat "$case_dir/stderr")"
+    assert_present "$own/clone/.git/HEAD" "$why: an unpushed clone was removed without a search"
+    assert_absent "$case_dir/state/task-x1.meta" "$why: the task record survived"
+    if [ "$why" = busy ]; then
+      FM_STATE_OVERRIDE="$case_dir/state" FM_CONFIG_OVERRIDE="$case_dir/config" FM_HOME="$case_dir" \
+        "$ROOT/bin/fm-task-cleanup.sh" retry > "$case_dir/retry"
+      assert_present "$own/clone/.git/HEAD" "busy: the retry removed the unpushed clone"
+      assert_grep "has commits that are on no remote" "$case_dir/retry" "busy: the retry does not report the clone"
+    else
+      assert_grep "its temporary folder stays" "$case_dir/stderr" "broken: no warning"
+    fi
+    rm -rf "$own"
+  done
+  pass "teardown leaves the task's folder when nothing could look for unpushed commits in it"
+}
+
+test_teardown_keeps_the_task_folder_it_could_not_search
+test_teardown_cleans_docker_leftovers_only_after_landing
+test_teardown_leaves_an_unpushed_clone_in_the_task_folder
+test_teardown_completes_while_docker_hangs
 test_local_only_fork_remote_allows
 test_teardown_closes_the_backlog_item_itself
 test_teardown_closes_a_gerrit_task_with_its_change_url_as_a_note

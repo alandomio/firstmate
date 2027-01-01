@@ -335,6 +335,12 @@
 #     root still exists, so the account's healthy LaunchAgent worker and every
 #     live remote secondmate worker are out of scope. Best effort: a sweep
 #     failure never blocks this teardown.
+# Once the endpoint is closed, bin/fm-task-cleanup.sh removes what the task left
+# outside its worktree - Docker objects and temporary folders - by proven
+# ownership only; its header owns the marks and the rules. It runs only after
+# every refusal above has passed, for each child of a force-retired secondmate
+# too. Its failure or time limit is reported and never fails this teardown: what
+# is left stays queued in state/cleanup-retry/ for the next heartbeat.
 # After Fix 1 and Fix 2, when config/pipeline-spend opts this home in, a ship
 # task whose local copy this teardown owns has its no-mistakes pipeline spend
 # recorded by bin/fm-pipeline-spend.sh, which owns the attribution and the
@@ -3437,6 +3443,48 @@ endpoint_close_refusal() {  # <subject> <backend> <target> <honors-force>
   return 1
 }
 
+# Remove what a task left outside its worktree (see the script header). The
+# outer bound only backs up the command's own time limits.
+LEFTOVERS_KEEP_TMP=
+teardown_clean_leftovers() {  # <task-id> <home> <state> <config>
+  local rc=0
+  local -a args=(clean "$1")
+  [ -x "$SCRIPT_DIR/fm-task-cleanup.sh" ] || return 0
+  [ "$TELEPORTED" = 0 ] || args+=(--teleported)
+  FM_HOME=$2 FM_STATE_OVERRIDE=$3 FM_CONFIG_OVERRIDE=$4 FM_CLEANUP_QUEUE_STATE=$STATE \
+    fm_run_timed 300 "$SCRIPT_DIR/fm-task-cleanup.sh" "${args[@]}" || rc=$?
+  case "$rc" in
+    0|3) ;;
+    4) LEFTOVERS_KEEP_TMP=$1 ;;
+    *)
+      # Its temporary folder may hold the only copy of some commits.
+      LEFTOVERS_KEEP_TMP=$1
+      echo "warning: the cleanup of what $1 left on this machine did not finish; teardown continues, its temporary folder stays, and any queued part is retried at the next heartbeat" >&2
+      ;;
+  esac
+}
+
+# A home about to be removed hands its unfinished cleanups to this home. A remote
+# home's route record lives inside the home it retires, so there nothing on this
+# machine can keep the retry, and only a warning is left.
+teardown_adopt_cleanup_retries() {  # <home>
+  local queued own inside=0
+  local -a files=("$1"/state/cleanup-retry/*.json)
+  own=$(cd "$STATE" 2>/dev/null && pwd -P) || own=$STATE
+  case "$own/" in
+    "$(cd "$1" && pwd -P)"/*) inside=1; files+=("$STATE"/cleanup-retry/*.json) ;;
+  esac
+  for queued in "${files[@]}"; do
+    [ -f "$queued" ] && [ ! -L "$queued" ] || continue
+    if [ "$inside" = 1 ]; then
+      echo "warning: the unfinished cleanup of $(basename "$queued" .json) ends with this home, so what that task left stays on this machine; fm-task-cleanup.sh leftovers lists it" >&2
+    else
+      { mkdir -p "$STATE/cleanup-retry" && cp "$queued" "$STATE/cleanup-retry/"; } \
+        || echo "warning: could not keep the unfinished cleanup $queued" >&2
+    fi
+  done
+}
+
 cleanup_firstmate_home_children() {
   local home=$1 sub_state child_meta child_id child_t child_wt child_proj child_kind child_home child_backend child_orca_worktree_id child_return_rc child_busy_gen child_owner_rc child_pool_slot
   sub_state="$home/state"
@@ -3487,6 +3535,7 @@ cleanup_firstmate_home_children() {
       [ -n "$child_home" ] || child_home=$child_wt
       if [ -n "$child_home" ] && [ -d "$child_home" ]; then
         cleanup_firstmate_home_children "$child_home" || return $?
+        teardown_adopt_cleanup_retries "$child_home"
         remove_firstmate_home "$child_home" "child firstmate home" "$child_id" || return $?
       fi
     elif [ "$child_backend" = orca ]; then
@@ -3533,6 +3582,7 @@ cleanup_firstmate_home_children() {
         fi
       fi
     fi
+    [ "$child_kind" = secondmate ] || teardown_clean_leftovers "$child_id" "$home" "$sub_state" "$home/config"
     remove_grok_turnend_auth "$sub_state" "$child_id" || return 1
     remove_kimi_turnend_auth "$sub_state" "$child_id" || return 1
     remove_pr_poll_artifacts "$sub_state" "$child_id" || return 1
@@ -3551,10 +3601,11 @@ cleanup_firstmate_home_children() {
       "$sub_state/$child_id.muse-session" "$sub_state/$child_id.muse-session-current" \
       "$sub_state/$child_id.cursor-session" "$sub_state/$child_id.reconcile-nudged" \
       "$sub_state/$child_id.claude-settings.json" "$sub_state/$child_id.devin-config.json" \
-      "$sub_state/$child_id.polytoken-busy.sh" \
+      "$sub_state/$child_id.polytoken-busy.sh" "$sub_state/$child_id.leftovers" \
       "$sub_state/.$child_id.branch-outcome-index"
     chmod u+w "$sub_state/$child_id.git-hooks" 2>/dev/null || true
     rm -rf "$sub_state/$child_id.git-hooks" "$sub_state/$child_id.push-guard" \
+      "$sub_state/$child_id.shims" \
       "$sub_state/$child_id.polytoken-config" \
       "$sub_state/$child_id.polytoken-sessions" \
       "$sub_state/$child_id.polytoken-sessions-v1"
@@ -4020,6 +4071,7 @@ if [ "$KIND" = secondmate ]; then
     || { echo "error: receiver wake cleanup could not be staged; preserving the secondmate home and route" >&2; exit 1; }
   pending_replies_recovery_validate recheck \
     || { echo "error: local pending-reply recovery paths changed; preserving the secondmate home and route" >&2; exit 1; }
+  teardown_adopt_cleanup_retries "$HOME_PATH"
   if remove_firstmate_home "$HOME_PATH" "secondmate home" "$ID"; then
     :
   else
@@ -4039,9 +4091,14 @@ fi
 remove_grok_turnend_auth "$STATE" "$ID" || exit 1
 remove_kimi_turnend_auth "$STATE" "$ID" || exit 1
 fm_backend_clear_transition "$BACKEND" "$STATE" "$T" || true
+[ "$KIND" = secondmate ] || teardown_clean_leftovers "$ID" "$FM_HOME" "$STATE" "$CONFIG"
 # Remove the per-task temp root (/tmp/fm-<id>/, incl. its gotmp/) recorded by spawn.
 # Read before the state-file rm below; empty (pre-fix tasks without tasktmp=) is a no-op.
-[ -n "$TASK_TMP" ] && rm -rf "$TASK_TMP"
+# A container can leave files of another user there; they must not stop teardown.
+# It stays when it holds a clone with commits on no remote, which the cleanup line
+# above names, or when the cleanup could not look for one.
+[ -z "$TASK_TMP" ] || [ "$LEFTOVERS_KEEP_TMP" = "$ID" ] || rm -rf "$TASK_TMP" \
+  || echo "warning: part of $TASK_TMP could not be removed; teardown continues" >&2
 # Retire only this Firstmate home's launch namespace. Its never-reused per-spawn
 # files leave the equal task-id namespace of every other home untouched.
 teardown_launch_home_token() {
@@ -4080,7 +4137,7 @@ rm -f "$STATE/$ID.turn-ended" "$STATE/$ID.progress" \
   "$STATE/$ID.advisor-count" \
   "$STATE/$ID.reconcile-nudged" "$STATE/$ID.gemini-settings.json" \
   "$STATE/$ID.claude-settings.json" "$STATE/$ID.devin-config.json" \
-  "$STATE/$ID.polytoken-busy.sh" \
+  "$STATE/$ID.polytoken-busy.sh" "$STATE/$ID.leftovers" \
   "$STATE/.$ID.branch-outcome-index" \
   "$STATE/.secondmate-relaunch-$ID" "$STATE/.secondmate-relaunch-bound-$ID"
 # The steering inbox (bin/fm-task-inbox-lib.sh) is runtime state for the
@@ -4095,6 +4152,7 @@ chmod u+w "$STATE/$ID.git-hooks" 2>/dev/null || true
 # beside its sessions root), so they are removed recursively with the inbox
 # and the git-hooks dir rather than the flat file list above.
 rm -rf "$STATE/$ID.inbox" "$STATE/$ID.git-hooks" "$STATE/$ID.push-guard" \
+  "$STATE/$ID.shims" \
   "$STATE/$ID.polytoken-config" \
   "$STATE/$ID.polytoken-sessions" "$STATE/$ID.polytoken-sessions-v1"
 # A presentation journal the close path left behind is orphaned once the

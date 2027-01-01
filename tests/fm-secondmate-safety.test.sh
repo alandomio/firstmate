@@ -1648,6 +1648,39 @@ EOF
   pass "secondmate teardown retires empty homes and releases routing"
 }
 
+# Unfinished task cleanups of a retired home (bin/fm-task-cleanup.sh): the parent
+# takes them over, or, where its record dies with the home, teardown says so.
+test_secondmate_teardown_hands_over_unfinished_cleanups() {
+  local kind base home subhome fakebin fmroot state err
+  for kind in local remote; do
+    base="$TMP_ROOT/cleanup-$kind"
+    home="$base/home" subhome="$base/subhome" fmroot="$base/fmroot" err="$base/stderr"
+    make_firstmate_git_root "$fmroot"
+    git -C "$fmroot" worktree add --quiet --detach "$subhome" HEAD
+    state="$home/state"
+    [ "$kind" = local ] || state="$subhome/state/parent-route"
+    mkdir -p "$state" "$home/data" "$subhome/state/cleanup-retry"
+    printf 'domain\n' > "$subhome/.fm-secondmate-home"
+    echo '{}' > "$subhome/state/cleanup-retry/old-task.1.json"
+    printf '%s\n' "window=firstmate:fm-domain" "worktree=$subhome" "project=$subhome" harness=echo kind=secondmate \
+      mode=secondmate yolo=off "home=$subhome" projects=alpha > "$state/domain.meta"
+    printf '%s\n' "- domain - design domain (home: $subhome; scope: design domain; projects: alpha; added 2026-06-22)" > "$home/data/secondmates.md"
+    fakebin=$(make_fake_tmux "$base/fake")
+    printf 'domain\n' > "$base/fake/lease"
+    PATH="$fakebin:$PATH" FM_ROOT_OVERRIDE="$fmroot" FM_HOME="$home" FM_STATE_OVERRIDE="$state" \
+      FM_FAKE_TMUX_LOG="$base/fake/tmux.log" FM_FAKE_TMUX_CAPTURE="$base/fake/pane.txt" FM_FAKE_TREEHOUSE_LEASE_FILE="$base/fake/lease" \
+      "$ROOT/bin/fm-teardown.sh" domain >/dev/null 2>"$err" || fail "$kind: teardown failed: $(cat "$err")"
+    assert_absent "$subhome" "$kind: the home survived"
+    if [ "$kind" = local ]; then
+      assert_present "$state/cleanup-retry/old-task.1.json" "local: the unfinished cleanup was lost"
+      assert_no_grep "unfinished cleanup" "$err" "local: a cleanup that was handed over is reported as lost"
+    else
+      assert_grep "unfinished cleanup of old-task.1 ends with this home" "$err" "remote: the lost cleanup is not reported"
+    fi
+  done
+  pass "a retired home's unfinished cleanups are handed over, or reported when nothing can keep them"
+}
+
 # A second mate's status log relays child outcomes, so a merged child PR there
 # must never let the supervision branch retire the mate itself.
 test_branch_actor_cannot_retire_secondmate() {
@@ -3163,6 +3196,7 @@ test_secondmate_spawn_requires_seeded_matching_home
 test_secondmate_spawn_refuses_operational_dirs_outside_subhome
 test_fm_send_refuses_bare_window_without_home_meta
 test_secondmate_teardown_retires_empty_home
+test_secondmate_teardown_hands_over_unfinished_cleanups
 test_branch_actor_cannot_retire_secondmate
 test_secondmate_teardown_refuses_ambiguous_and_mismatched_registry_bindings
 test_secondmate_teardown_sweeps_process_events_before_removal

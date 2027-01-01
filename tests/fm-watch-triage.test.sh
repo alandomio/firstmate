@@ -6466,6 +6466,36 @@ test_heartbeat_no_change_absorbed() {
   pass "a heartbeat with no captain-relevant change is absorbed and backs off the cadence"
 }
 
+test_heartbeat_retries_an_unfinished_cleanup() {
+  local dir state fakebin out pid i folder queued
+  dir=$(make_case heartbeat-cleanup); state="$dir/state"; fakebin="$dir/fakebin"; out="$dir/watch.out"
+  folder="$dir/left-behind"
+  mkdir -p "$folder" "$state/cleanup-retry" "$dir/config"
+  printf '%s\n' "$dir" > "$dir/config/cleanup-roots"
+  # A registry that cannot be read makes the cleanup wait, as at a real close.
+  mkdir -p "$dir/data/secondmates.md"
+  ( export FM_HOME="$dir" FM_STATE_OVERRIDE="$state" FM_CONFIG_OVERRIDE="$dir/config"
+    "$ROOT/bin/fm-task-cleanup.sh" prepare gone-task "$dir" &&
+      FM_TASK_LEFTOVERS="$state/gone-task.leftovers" "$ROOT/bin/fm-task-cleanup.sh" record path "$folder" &&
+      "$ROOT/bin/fm-task-cleanup.sh" clean gone-task ) > "$dir/clean.out" 2>&1
+  queued=$(find "$state/cleanup-retry" -name 'gone-task.*.json')
+  [ -n "$queued" ] || fail "the fixture queued no cleanup: $(cat "$dir/clean.out")"
+  PATH="$fakebin:$PATH" FM_STATE_OVERRIDE="$state" FM_CONFIG_OVERRIDE="$dir/config" FM_POLL=1 FM_SIGNAL_GRACE=1 \
+    FM_CHECK_INTERVAL=999999 FM_HEARTBEAT=1 "$WATCH" > "$out" &
+  pid=$!
+  i=0
+  while [ "$i" -lt 300 ] && [ -e "$queued" ]; do
+    kill -0 "$pid" 2>/dev/null || break
+    sleep 0.1
+    i=$((i + 1))
+  done
+  reap "$pid"
+  [ ! -e "$folder" ] || fail "the heartbeat did not finish the queued cleanup: $(cat "$state/cleanup-retry/last.log" 2>/dev/null)"
+  [ ! -e "$queued" ] || fail "a finished cleanup stayed queued"
+  [ ! -s "$out" ] || fail "a queued cleanup woke firstmate: $(cat "$out")"
+  pass "a heartbeat finishes a cleanup that a teardown could not"
+}
+
 test_heartbeat_backstop_surfaces_a_masked_status() {
   local dir state fakebin out sig pid
   dir=$(make_case heartbeat-masked); state="$dir/state"; fakebin="$dir/fakebin"
@@ -7117,6 +7147,7 @@ test_procevent_surface_serializes_with_drain
 test_procevent_surface_crash_boundaries
 test_procevent_marker_failure_exits_and_replays
 test_heartbeat_no_change_absorbed
+test_heartbeat_retries_an_unfinished_cleanup
 test_heartbeat_backstop_surfaces_unsurfaced_status
 test_heartbeat_backstop_surfaces_a_masked_status
 test_beacon_stays_fresh_while_absorbing
