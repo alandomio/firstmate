@@ -583,6 +583,36 @@ test_no_mistakes_dod_green_detection() {
   pass "fm-brief.sh: no-mistakes DOD detects a green PR from the drive call, not a status poll"
 }
 
+# Review rounds are bounded in the worker's own gate instructions, because
+# no-mistakes has no setting for a maximum number of rounds.
+test_no_mistakes_review_round_limit() {
+  local home id brief mode
+  home="$TMP_ROOT/review-rounds-home"
+  mkdir -p "$home/data"
+  id="brief-rounds-r1"
+  FM_HOME="$home" "$ROOT/bin/fm-brief.sh" "$id" some-proj --mode no-mistakes >/dev/null 2>&1
+  brief="$home/data/$id/brief.md"
+  assert_present "$brief" "brief was not scaffolded"
+  assert_grep "Review rounds stop at 3. At the review gate of round 3 or later, send to fix only findings that, left alone, would lose or corrupt data, expose private data or access, break a normal user path, or undo behavior that worked before this run." "$brief" \
+    "no-mistakes DOD must stop review rounds at 3 except for serious findings"
+  assert_grep "Pass those with \`--action fix --findings <ids> --ignore <all other ids>\`; one more round then checks that fix." "$brief" \
+    "no-mistakes DOD must say how to fix only the serious findings"
+  assert_grep "If there are none, answer \`--action approve\` and list the findings left open in your status line to firstmate." "$brief" \
+    "no-mistakes DOD must approve and report the findings left open"
+  assert_grep "Never start round 6: append \`needs-decision\` with the open findings instead." "$brief" \
+    "no-mistakes DOD must escalate instead of starting round 6"
+  assert_grep "This does not change the ask-user rule above." "$brief" \
+    "no-mistakes DOD round limit must leave the ask-user rule in force"
+
+  for mode in direct-PR local-only; do
+    id="brief-rounds-$(printf '%s' "$mode" | tr '[:upper:]' '[:lower:]')"
+    FM_HOME="$home" "$ROOT/bin/fm-brief.sh" "$id" some-proj --mode "$mode" >/dev/null 2>&1
+    assert_no_grep "Review rounds stop at" "$home/data/$id/brief.md" \
+      "$mode brief received a no-mistakes-only round limit"
+  done
+  pass "fm-brief.sh: no-mistakes DOD limits review rounds"
+}
+
 test_ask_user_escalation_format() {
   local home id brief mode other_id other_brief
   home="$TMP_ROOT/ask-user-home"
@@ -2663,6 +2693,7 @@ test_faster_paths_use_configured_authority_without_stacked_review
 test_no_mistakes_dod_wording
 test_no_mistakes_dod_green_detection
 test_pr_based_dod_requires_non_draft
+test_no_mistakes_review_round_limit
 test_ask_user_escalation_format
 test_ship_project_memory_wording
 test_herdr_lab_contract_is_explicit_and_complete

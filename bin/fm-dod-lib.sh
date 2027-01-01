@@ -504,6 +504,11 @@ Two firstmate-specific rules layer on top of that guidance:
   When the decision comes back, feed it to the gate with \`no-mistakes axi respond\` and let the pipeline apply it - do not route the question to "the user" or implement the fix yourself.
 - NEVER pass \`--yes\` (or \`-y\`) to \`no-mistakes axi run\` or \`no-mistakes axi respond\`. It is banned fleet-wide.
   It auto-resolves every gate including ask-user findings with no escalation, and answering your own ask-user finding is a hard rule violation.
+- Review rounds stop at 3. At the review gate of round 3 or later, send to fix only findings that, left alone, would lose or corrupt data, expose private data or access, break a normal user path, or undo behavior that worked before this run.
+  Pass those with \`--action fix --findings <ids> --ignore <all other ids>\`; one more round then checks that fix.
+  If there are none, answer \`--action approve\` and list the findings left open in your status line to firstmate.
+  Never start round 6: append \`needs-decision\` with the open findings instead.
+  This does not change the ask-user rule above.
 EOF
 }
 
