@@ -89,18 +89,8 @@
 # attention, and repeats the same problem at most once.
 # prendi arms the check and consegna disarms it.
 #
-# BACKLOG-ONLY UPLOAD. Each full upload lists the whole bucket copy, which costs
-# metered bandwidth on a large data/. When the interval is set explicitly (config
-# backup_interval or the environment variable), a change of data/backlog.md no
-# longer starts a full upload: `check` starts `backup-worker backlog`, which copies
-# that one file (no listing) and leaves the full sync to the interval. It never
-# touches state/.handoff-last-upload, the manifest, or the bucket's last-upload
-# record, so the interval, the change probe, and a takeover all keep describing the
-# last FULL upload; a takeover downloads the whole data/ and so still gets the newer
-# backlog. Its own marker, state/.handoff-backlog-upload, stops the same backlog
-# change from being copied twice, and every full upload clears it. It needs a first
-# full upload by this machine and a backlog.md no exclude= pattern hides; otherwise,
-# and with no explicit interval, a backlog change starts a full upload as before.
+# With an explicit interval (config backup_interval or the environment variable) a
+# backlog change no longer starts an upload at once: it waits for the interval.
 # Temporary .handoff-manifest.* and .handoff-started.* files that an interrupted
 # worker left in state/ are removed by `check` once they are a day old.
 #
@@ -130,7 +120,10 @@
 #   FM_HANDOFF_ALARM_FAILURES   consecutive failed backup uploads before `check`
 #                               reports a failure (default 3)
 #   FM_HANDOFF_ALARM_AGE        seconds since the last successful upload after
-#                               which `check` reports a failure at once (default 3600)
+#                               which `check` reports a failure at once (default 3600;
+#                               with a backup interval above 900 and this unset, the
+#                               interval plus 3600, so one transient failure between
+#                               two full uploads stays silent)
 #   FM_HANDOFF_SSM_TIMEOUT      seconds to wait for one SSM command (default 600)
 #   FM_HANDOFF_BACKUPS_KEEP     local pre-download copies kept (default 5)
 set -u
@@ -148,7 +141,6 @@ HELD="$STATE/.handoff-held"
 REFUSED="$STATE/.handoff-refused"
 MANIFEST="$STATE/.handoff-manifest"
 LAST_UPLOAD_EPOCH="$STATE/.handoff-last-upload"
-BACKLOG_MARK="$STATE/.handoff-backlog-upload"
 REPORTED="$STATE/.handoff-backup-report"
 FAILURES="$STATE/.handoff-backup-failures"
 OUTCOME="$STATE/.handoff-backup-outcome"
@@ -164,8 +156,6 @@ AWS_CMD=${FM_HANDOFF_AWS:-aws}
 SMALL_TIMEOUT=${FM_HANDOFF_TIMEOUT:-15}
 SYNC_TIMEOUT=${FM_HANDOFF_SYNC_TIMEOUT:-120}
 BACKUP_INTERVAL=${FM_HANDOFF_BACKUP_INTERVAL:-900}
-BACKUP_INTERVAL_EXPLICIT=0
-[ -z "${FM_HANDOFF_BACKUP_INTERVAL:-}" ] || BACKUP_INTERVAL_EXPLICIT=1
 SSM_TIMEOUT=${FM_HANDOFF_SSM_TIMEOUT:-600}
 BACKUPS_KEEP=${FM_HANDOFF_BACKUPS_KEEP:-5}
 ALARM_FAILURES=${FM_HANDOFF_ALARM_FAILURES:-3}
@@ -214,6 +204,7 @@ sha256_file() {
 
 CFG_BUCKET='' CFG_MACHINE='' CFG_PREFIX=firstmate CFG_REGION='' CFG_PROFILE=''
 CFG_EC2_INSTANCE='' CFG_EC2_MACHINE='' CFG_EC2_HOME='' CFG_EC2_USER=''
+CFG_INTERVAL=''
 CFG_IDLE_ACTIVITY=()
 CFG_EXCLUDE=()
 
@@ -247,7 +238,7 @@ load_config() {
         ;;
       backup_interval)
         positive_int backup_interval "$value"
-        BACKUP_INTERVAL_EXPLICIT=1
+        CFG_INTERVAL=$value
         [ -n "${FM_HANDOFF_BACKUP_INTERVAL:-}" ] || BACKUP_INTERVAL=$value
         ;;
       *) die "config/handoff-s3 line $n has unknown key '$key'" ;;
@@ -259,6 +250,11 @@ load_config() {
   CFG_PREFIX=${CFG_PREFIX%/}
   [ -z "$CFG_EC2_MACHINE" ] || [[ "$CFG_EC2_MACHINE" =~ ^[A-Za-z0-9._-]+$ ]] || die "config/handoff-s3 ec2_machine= is invalid"
   S3_BASE="s3://$CFG_BUCKET/$CFG_PREFIX"
+  # A long interval keeps the last full upload old by design: the age alarm
+  # follows it unless FM_HANDOFF_ALARM_AGE is set.
+  if [ -z "${FM_HANDOFF_ALARM_AGE:-}" ] && [ "$BACKUP_INTERVAL" -gt 900 ]; then
+    ALARM_AGE=$((BACKUP_INTERVAL + 3600))
+  fi
 }
 
 aws_run() {  # <timeout> <aws args...>
@@ -566,36 +562,9 @@ upload() {
   s3_write last-upload "$(printf 'fm-handoff-upload-v1\nid=%s\nmachine=%s\nat=%s\nkind=%s' "$id" "$CFG_MACHINE" "$at" "$kind")" || return 1
   record_manifest "$id" || return 1
   mv -f "$started" "$LAST_UPLOAD_EPOCH" || return 1
-  rm -f "$REPORTED" "$FAILURES" "$BACKLOG_MARK"
+  rm -f "$REPORTED" "$FAILURES"
   [ "$(outcome_field result)" = running ] || rm -f "$OUTCOME"
   UPLOADED_ID=$id
-}
-
-# upload_backlog: copy data/backlog.md alone (one object, no bucket listing). It
-# leaves the last-upload record, the manifest, and LAST_UPLOAD_EPOCH alone, so
-# nothing claims a full copy newer than the last full upload.
-upload_backlog() {
-  local started
-  upload_root_ok || return 1
-  [ -f "$DATA/backlog.md" ] || return 1
-  started=$(mktemp "$STATE/.handoff-started.XXXXXX") || return 1
-  now_epoch > "$started"
-  if ! aws_run "$SYNC_TIMEOUT" s3 cp "$DATA/backlog.md" "$S3_BASE/data/backlog.md" --only-show-errors >/dev/null; then
-    rm -f "$started"
-    return 1
-  fi
-  mv -f "$started" "$BACKLOG_MARK" || return 1
-  rm -f "$FAILURES"
-}
-
-# backlog_excluded: a config exclude= pattern hides data/backlog.md from the sync.
-backlog_excluded() {
-  local p name=backlog.md
-  for p in ${CFG_EXCLUDE[@]+"${CFG_EXCLUDE[@]}"}; do
-    # shellcheck disable=SC2254 # the pattern is meant to glob, as aws --exclude does
-    case $name in $p) return 0 ;; esac
-  done
-  return 1
 }
 
 # clean_stale_temp: temporary files of workers that were killed mid-upload. Run
@@ -1125,8 +1094,6 @@ backup_worker_exit() {
 }
 
 action_backup_worker() {
-  local mode=${1:-full}
-  case "$mode" in full|backlog) ;; *) die_usage "backup-worker: unknown mode $mode" ;; esac
   enabled || return 0
   load_config
   mkdir -p "$STATE" || return 1
@@ -1146,14 +1113,6 @@ action_backup_worker() {
     unknown) write_outcome unreachable "$LEASE_ERR"; return 0 ;;
     *) mark_lease_lost "$LEASE_MACHINE"; write_outcome lost "$LEASE_MACHINE"; return 0 ;;
   esac
-  if [ "$mode" = backlog ]; then
-    if upload_backlog; then
-      write_outcome ok backlog
-    else
-      write_outcome failed "the backlog.md copy failed"
-    fi
-    return 0
-  fi
   if upload backup; then
     write_outcome ok "$UPLOADED_ID"
   else
@@ -1166,17 +1125,17 @@ action_backup_worker() {
 # check's output to EOF and a worker holding that pipe would stall it; nohup, so
 # it outlives the check; its own process group (monitor mode), because the
 # watcher's bound on the check terminates the check's whole group.
-start_backup_worker() {  # [mode]
+start_backup_worker() {
   local monitor_was_on=0
   case $- in *m*) monitor_was_on=1 ;; esac
   set -m 2>/dev/null || true
-  FM_HOME="$FM_HOME" nohup "$SCRIPT_DIR/fm-handoff.sh" backup-worker "${1:-full}" >/dev/null 2>&1 </dev/null &
+  FM_HOME="$FM_HOME" nohup "$SCRIPT_DIR/fm-handoff.sh" backup-worker >/dev/null 2>&1 </dev/null &
   [ "$monitor_was_on" -eq 1 ] || set +m 2>/dev/null || true
 }
 
 # The watcher's check: only the cheap part, so it always fits FM_CHECK_TIMEOUT.
 action_check() {
-  local elapsed last budget lease_timeout mode=full mark
+  local elapsed last budget lease_timeout
   enabled || return 0
   (load_config) >/dev/null 2>&1 || { report_once "handoff backup: config/handoff-s3 is invalid - run bin/fm-handoff.sh status"; return 0; }
   load_config
@@ -1199,17 +1158,8 @@ action_check() {
   SMALL_TIMEOUT=$lease_timeout
   data_touched || return 0
   elapsed=$(( $(now_epoch) - last ))
-  if [ "$elapsed" -lt "$BACKUP_INTERVAL" ]; then
-    if [ "$BACKUP_INTERVAL_EXPLICIT" -eq 1 ]; then
-      # Only a backlog change is due before the interval, and only as a one-file copy.
-      [ "$last" -gt 0 ] && ! backlog_excluded || return 0
-      mark=$BACKLOG_MARK
-      [ -f "$mark" ] || mark=$LAST_UPLOAD_EPOCH
-      [ "$DATA/backlog.md" -nt "$mark" ] || return 0
-      mode=backlog
-    else
-      [ "$DATA/backlog.md" -nt "$LAST_UPLOAD_EPOCH" ] || return 0
-    fi
+  if [ "$elapsed" -lt "$BACKUP_INTERVAL" ] && { [ -n "$CFG_INTERVAL" ] || [ -n "${FM_HANDOFF_BACKUP_INTERVAL:-}" ] || ! [ "$DATA/backlog.md" -nt "$LAST_UPLOAD_EPOCH" ]; }; then
+    return 0
   fi
   read_lease
   case "$LEASE_STATE" in
@@ -1222,7 +1172,7 @@ action_check() {
       ;;
   esac
   op_unlock
-  start_backup_worker "$mode"
+  start_backup_worker
   return 0
 }
 
@@ -1366,7 +1316,7 @@ case "$ACTION" in
   consegna) action_consegna "$@" ;;
   backup) action_backup ;;
   check) action_check ;;
-  backup-worker) action_backup_worker "$@" ;;
+  backup-worker) action_backup_worker ;;
   arm) load_config; action_arm ;;
   disarm) action_disarm ;;
   diff) action_diff ;;

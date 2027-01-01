@@ -739,56 +739,60 @@ test_session_start_fails_closed_when_gate_cannot_decide() {
   pass "session start fails closed when the handoff gate exits without a verdict"
 }
 
-test_explicit_interval_uploads_only_the_backlog_between_full_backups() {
-  local laptop ec2 out s0 old
+test_explicit_interval_holds_backlog_changes_and_cleans_old_temp_files() {
+  local laptop s0 old
   reset_bucket
   laptop=$(new_home interval-laptop laptop 'backup_interval=3600')
-  ec2=$(new_home interval-ec2 ec2)
   printf 'notes\n' > "$laptop/data/notes.md"
   printf 'first\n' > "$laptop/data/backlog.md"
   hf "$laptop" prendi >/dev/null 2>&1 || fail "prendi"
   sleep 1
-  s0=$(sync_calls)
-  cp "$S3ROOT/fm-test-bucket/firstmate/last-upload" "$TMP_ROOT/last-upload.before"
-  cp "$laptop/state/.handoff-last-upload" "$TMP_ROOT/epoch.before"
+  s0=$(wc -l < "$S3ROOT/.calls")
   printf 'second\n' > "$laptop/data/backlog.md"
-  printf 'changed\n' > "$laptop/data/notes.md"
-  out=$(hf "$laptop" check 2>&1)
-  [ -z "$out" ] || fail "a backlog upload should start silently: $out"
+  hf "$laptop" check >/dev/null 2>&1
+  [ "$(wc -l < "$S3ROOT/.calls")" -eq "$s0" ] || fail "with an explicit interval a backlog change must wait"
+  assert_no_grep "second" "$S3ROOT/fm-test-bucket/firstmate/data/backlog.md"
+  hf "$laptop" check >/dev/null 2>&1
+  FM_HANDOFF_BACKUP_INTERVAL=1 FM_HOME="$laptop" "$HANDOFF" check >/dev/null 2>&1
   wait_outcome "$laptop"
   assert_grep "second" "$S3ROOT/fm-test-bucket/firstmate/data/backlog.md"
-  assert_no_grep "changed" "$S3ROOT/fm-test-bucket/firstmate/data/notes.md"
-  [ "$(sync_calls)" -eq "$s0" ] || fail "the backlog upload must not run a full sync"
-  cmp -s "$S3ROOT/fm-test-bucket/firstmate/last-upload" "$TMP_ROOT/last-upload.before" || fail "the last-upload record must still describe the last full upload"
-  cmp -s "$laptop/state/.handoff-last-upload" "$TMP_ROOT/epoch.before" || fail "the interval clock must not move"
-  [ -f "$laptop/state/.handoff-backlog-upload" ] || fail "the backlog upload should leave its marker"
-  hf "$laptop" check >/dev/null 2>&1
-  s0=$(wc -l < "$S3ROOT/.calls")
-  hf "$laptop" check >/dev/null 2>&1
-  [ "$(wc -l < "$S3ROOT/.calls")" -eq "$s0" ] || fail "an unchanged backlog must not touch the bucket again"
-  sleep 1
-  printf 'third\n' > "$laptop/data/backlog.md"
-  hf "$laptop" check >/dev/null 2>&1
-  wait_outcome "$laptop"
-  assert_grep "third" "$S3ROOT/fm-test-bucket/firstmate/data/backlog.md"
-  # the interval elapsing runs the full sync, which also clears the marker
-  out=$(FM_HANDOFF_BACKUP_INTERVAL=1 FM_HOME="$laptop" "$HANDOFF" check 2>&1)
-  [ -z "$out" ] || fail "a full backup should start silently: $out"
-  wait_outcome "$laptop"
-  assert_grep "changed" "$S3ROOT/fm-test-bucket/firstmate/data/notes.md"
-  [ ! -e "$laptop/state/.handoff-backlog-upload" ] || fail "a full upload should clear the backlog marker"
-  # a takeover on the other machine gets the backlog and the full copy
-  hf "$ec2" prendi --force >/dev/null 2>&1 || fail "ec2 force"
-  assert_grep "third" "$ec2/data/backlog.md"
-  # leftovers of interrupted workers: only those older than a day go
   old="$laptop/state/.handoff-manifest.abcdef"
   : > "$old"; : > "$laptop/state/.handoff-started.abcdef"; : > "$laptop/state/.handoff-started.fresh1"
   touch -d '2 days ago' "$old" "$laptop/state/.handoff-started.abcdef"
-  hf "$laptop" prendi --force >/dev/null 2>&1
   hf "$laptop" check >/dev/null 2>&1
   [ ! -e "$old" ] && [ ! -e "$laptop/state/.handoff-started.abcdef" ] || fail "day-old temporary files should be removed"
   [ -e "$laptop/state/.handoff-started.fresh1" ] || fail "a recent temporary file must stay"
-  pass "an explicit interval uploads only the backlog between full backups, and old temporary files are cleaned"
+  pass "an explicit interval holds backlog changes until it elapses, and old temporary files are cleaned"
+}
+
+# one failed check this long after the last full upload, with a long interval
+alarm_after_long_interval() {  # <interval> <age-of-last-upload-seconds>
+  local laptop out
+  reset_bucket
+  laptop=$(new_home "alarm-$1-$RANDOM" laptop "backup_interval=$1")
+  printf 'n\n' > "$laptop/data/notes.md"
+  hf "$laptop" prendi >/dev/null 2>&1 || fail "prendi"
+  printf 'm\n' > "$laptop/data/notes.md"
+  printf '%s\n' "$(( $(date +%s) - $2 ))" > "$laptop/state/.handoff-last-upload"
+  touch -d "@$(( $(date +%s) - $2 ))" "$laptop/state/.handoff-last-upload"
+  touch "$laptop/data/notes.md"
+  : > "$S3ROOT/.offline"
+  out=$(hf "$laptop" check 2>&1)
+  rm -f "$S3ROOT/.offline"
+  printf '%s' "$out"
+}
+
+test_long_interval_keeps_one_transient_failure_silent() {
+  local out
+  out=$(alarm_after_long_interval 10800 10900)
+  [ -z "$out" ] || fail "one failure just after the interval elapsed with a 10800s interval should stay silent: $out"
+  out=$(alarm_after_long_interval 86400 86500)
+  [ -z "$out" ] || fail "one failure just after the interval elapsed with a 86400s interval should stay silent: $out"
+  out=$(alarm_after_long_interval 10800 15000)
+  assert_contains "$out" "unreachable" "a failure older than the interval plus an hour should still alarm"
+  out=$(FM_HANDOFF_ALARM_AGE=3600 alarm_after_long_interval 10800 10900)
+  assert_contains "$out" "unreachable" "an explicit FM_HANDOFF_ALARM_AGE should win over the interval (got [$out])"
+  pass "a long backup interval moves the age alarm with it unless FM_HANDOFF_ALARM_AGE is set"
 }
 
 test_default_interval_still_uploads_in_full_on_a_backlog_change() {
@@ -845,6 +849,7 @@ test_idle_probe
 test_riprendi_runs_consegna_on_ec2_then_prendi_then_stops
 test_session_start_lands_in_existing_read_only_mode
 test_session_start_fails_closed_when_gate_cannot_decide
-test_explicit_interval_uploads_only_the_backlog_between_full_backups
+test_explicit_interval_holds_backlog_changes_and_cleans_old_temp_files
+test_long_interval_keeps_one_transient_failure_silent
 test_default_interval_still_uploads_in_full_on_a_backlog_change
 test_backup_interval_config_validation_and_precedence
