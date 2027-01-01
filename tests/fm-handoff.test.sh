@@ -739,6 +739,96 @@ test_session_start_fails_closed_when_gate_cannot_decide() {
   pass "session start fails closed when the handoff gate exits without a verdict"
 }
 
+test_explicit_interval_holds_backlog_changes_and_cleans_old_temp_files() {
+  local laptop s0 old
+  reset_bucket
+  laptop=$(new_home interval-laptop laptop 'backup_interval=3600')
+  printf 'notes\n' > "$laptop/data/notes.md"
+  printf 'first\n' > "$laptop/data/backlog.md"
+  hf "$laptop" prendi >/dev/null 2>&1 || fail "prendi"
+  sleep 1
+  s0=$(wc -l < "$S3ROOT/.calls")
+  printf 'second\n' > "$laptop/data/backlog.md"
+  hf "$laptop" check >/dev/null 2>&1
+  [ "$(wc -l < "$S3ROOT/.calls")" -eq "$s0" ] || fail "with an explicit interval a backlog change must wait"
+  assert_no_grep "second" "$S3ROOT/fm-test-bucket/firstmate/data/backlog.md"
+  hf "$laptop" check >/dev/null 2>&1
+  FM_HANDOFF_BACKUP_INTERVAL=1 FM_HOME="$laptop" "$HANDOFF" check >/dev/null 2>&1
+  wait_outcome "$laptop"
+  assert_grep "second" "$S3ROOT/fm-test-bucket/firstmate/data/backlog.md"
+  old="$laptop/state/.handoff-manifest.abcdef"
+  : > "$old"; : > "$laptop/state/.handoff-started.abcdef"; : > "$laptop/state/.handoff-started.fresh1"
+  touch -d '2 days ago' "$old" "$laptop/state/.handoff-started.abcdef"
+  hf "$laptop" check >/dev/null 2>&1
+  [ ! -e "$old" ] && [ ! -e "$laptop/state/.handoff-started.abcdef" ] || fail "day-old temporary files should be removed"
+  [ -e "$laptop/state/.handoff-started.fresh1" ] || fail "a recent temporary file must stay"
+  pass "an explicit interval holds backlog changes until it elapses, and old temporary files are cleaned"
+}
+
+# one failed check this long after the last full upload, with a long interval
+alarm_after_long_interval() {  # <interval> <age-of-last-upload-seconds>
+  local laptop out
+  reset_bucket
+  laptop=$(new_home "alarm-$1-$RANDOM" laptop "backup_interval=$1")
+  printf 'n\n' > "$laptop/data/notes.md"
+  hf "$laptop" prendi >/dev/null 2>&1 || fail "prendi"
+  printf 'm\n' > "$laptop/data/notes.md"
+  printf '%s\n' "$(( $(date +%s) - $2 ))" > "$laptop/state/.handoff-last-upload"
+  touch -d "@$(( $(date +%s) - $2 ))" "$laptop/state/.handoff-last-upload"
+  touch "$laptop/data/notes.md"
+  : > "$S3ROOT/.offline"
+  out=$(hf "$laptop" check 2>&1)
+  rm -f "$S3ROOT/.offline"
+  printf '%s' "$out"
+}
+
+test_long_interval_keeps_one_transient_failure_silent() {
+  local out
+  out=$(alarm_after_long_interval 10800 10900)
+  [ -z "$out" ] || fail "one failure just after the interval elapsed with a 10800s interval should stay silent: $out"
+  out=$(alarm_after_long_interval 86400 86500)
+  [ -z "$out" ] || fail "one failure just after the interval elapsed with a 86400s interval should stay silent: $out"
+  out=$(alarm_after_long_interval 10800 15000)
+  assert_contains "$out" "unreachable" "a failure older than the interval plus an hour should still alarm"
+  out=$(FM_HANDOFF_ALARM_AGE=3600 alarm_after_long_interval 10800 10900)
+  assert_contains "$out" "unreachable" "an explicit FM_HANDOFF_ALARM_AGE should win over the interval (got [$out])"
+  pass "a long backup interval moves the age alarm with it unless FM_HANDOFF_ALARM_AGE is set"
+}
+
+test_default_interval_still_uploads_in_full_on_a_backlog_change() {
+  local laptop s0
+  reset_bucket
+  laptop=$(new_home noint-laptop laptop)
+  printf 'notes\n' > "$laptop/data/notes.md"
+  hf "$laptop" prendi >/dev/null 2>&1 || fail "prendi"
+  sleep 1
+  s0=$(sync_calls)
+  printf 'x\n' > "$laptop/data/backlog.md"
+  hf "$laptop" check >/dev/null 2>&1
+  wait_outcome "$laptop"
+  [ "$(sync_calls)" -eq "$((s0 + 1))" ] || fail "without an explicit interval a backlog change should still run a full sync"
+  pass "without an explicit interval a backlog change still starts a full upload"
+}
+
+test_backup_interval_config_validation_and_precedence() {
+  local laptop out
+  reset_bucket
+  laptop=$(new_home badint-laptop laptop 'backup_interval=abc')
+  out=$(hf "$laptop" status 2>&1) && fail "a bad backup_interval should be refused"
+  assert_contains "$out" "backup_interval must be a positive whole number" "the bad value should be named"
+  laptop=$(new_home okint-laptop laptop 'backup_interval=3600')
+  printf 'n\n' > "$laptop/data/notes.md"
+  hf "$laptop" prendi >/dev/null 2>&1 || fail "prendi"
+  sleep 1
+  printf 'm\n' > "$laptop/data/notes.md"
+  out=$(hf "$laptop" check 2>&1)
+  [ "$(sed -n 's/^result=//p' "$laptop/state/.handoff-backup-outcome" 2>/dev/null)" = "" ] || fail "config interval of 3600 should keep a notes change waiting"
+  out=$(FM_HANDOFF_BACKUP_INTERVAL=1 FM_HOME="$laptop" "$HANDOFF" check 2>&1)
+  wait_outcome "$laptop"
+  assert_grep "m" "$S3ROOT/fm-test-bucket/firstmate/data/notes.md"
+  pass "backup_interval is validated and the environment variable wins over it"
+}
+
 test_disabled_changes_nothing
 test_excludes_and_a_large_manifest
 test_upload_refuses_a_root_that_would_empty_the_bucket
@@ -759,3 +849,7 @@ test_idle_probe
 test_riprendi_runs_consegna_on_ec2_then_prendi_then_stops
 test_session_start_lands_in_existing_read_only_mode
 test_session_start_fails_closed_when_gate_cannot_decide
+test_explicit_interval_holds_backlog_changes_and_cleans_old_temp_files
+test_long_interval_keeps_one_transient_failure_silent
+test_default_interval_still_uploads_in_full_on_a_backlog_change
+test_backup_interval_config_validation_and_precedence

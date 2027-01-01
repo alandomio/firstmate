@@ -1909,6 +1909,7 @@ The feature is off by default and does nothing unless the local, gitignored `con
 - `ec2_instance_id`, `ec2_machine`, `ec2_home`, and `ec2_user` (optional, all four together) enable the return flow on the machine that takes the helm back from EC2: the instance, its `machine` name, the absolute path of its firstmate home, and the user that runs it.
 - `exclude` (optional, repeatable) is a pattern relative to `data/`, with `aws s3 sync --exclude` meaning (`*` also matches `/`); matching paths are never uploaded, downloaded, or removed, so each machine keeps its own.
 - `sync_timeout` (optional, seconds) replaces the `FM_HANDOFF_SYNC_TIMEOUT` default; the environment variable still wins.
+- `backup_interval` (optional, seconds) replaces the 900-second default between full backups; the `FM_HANDOFF_BACKUP_INTERVAL` environment variable still wins, and the value is validated like `sync_timeout`. Once it is set, a backlog change waits for the interval like any other change, and an interval above 900 raises the default age alarm to the interval plus 3600 seconds.
 - `idle_activity` (optional, repeatable) is a path whose recent change counts as activity for the idle probe, such as the directory where the primary harness writes its session transcripts.
 
 Only `data/` moves; symlinks inside it are not followed, and a local one stays unless the download brings something at its path; `state/`, `projects/`, and `config/` never leave the machine, so each machine keeps its own clones, runtime records, and configuration.
@@ -1930,7 +1931,8 @@ An upload is refused when `data/` is a symlink or holds none of the last synced 
 After taking the helm, rerun `bin/fm-session-start.sh` so the session acquires the lock.
 
 The periodic backup is a registered watcher check, `state/handoff-backup.check.sh`, bound through `bin/fm-check-register.sh` like the watched-tool check above.
-It uploads, without releasing the lease, when `data/` changed since the last sync and either `data/backlog.md` changed or `FM_HANDOFF_BACKUP_INTERVAL` (default 900 seconds) has passed, so a backlog update is uploaded within one watcher check interval and other changes about every 15 minutes.
+It uploads, without releasing the lease, when `data/` changed since the last sync and either `data/backlog.md` changed (only while no interval is set explicitly) or the backup interval (`backup_interval`, else `FM_HANDOFF_BACKUP_INTERVAL`, default 900 seconds) has passed, so, without an explicit interval, a backlog update is uploaded within one watcher check interval and other changes about every 15 minutes.
+Each check also removes `state/.handoff-manifest.*` and `state/.handoff-started.*` temporary files that an interrupted worker left more than a day ago.
 A registered check was chosen over an operating-system timer because it runs inside the supervision loop that already owns this home's wakes on every supervised platform, needs no per-platform scheduler, and turns a lost lease or a failing upload into an ordinary wake.
 The tradeoff is that it runs only while a watcher runs, because arming it does not make supervision required; with no work under way nothing uploads until the next supervised period or `consegna`, and `bin/fm-handoff.sh backup` uploads on demand.
 The upload itself does not run inside the check, because a large `data/` takes longer than the watcher's `FM_CHECK_TIMEOUT` (default 30 seconds).
@@ -1939,7 +1941,7 @@ The worker runs in its own process group with its output closed, so neither the 
 It holds its own single-flight lock, `state/.handoff-backup-worker.lock`, and the handoff operation lock, so two uploads never overlap, a check that finds the worker alive starts nothing, and a manual `backup`, `consegna`, or `prendi` waits for it.
 The worker reads the lease again under those locks right before uploading and refuses when it is no longer this machine's; `bin/fm-handoff.sh status` shows whether an upload is running.
 It records its outcome in `state/.handoff-backup-outcome`, and the next check reports and clears it; a worker that died without recording one counts as a failed upload.
-One failed upload stays silent: an unreachable bucket or failed upload is reported only after `FM_HANDOFF_ALARM_FAILURES` (default 3) consecutive failures, or at once when the last successful upload is older than `FM_HANDOFF_ALARM_AGE` (default 3600 seconds); a successful upload clears the count.
+One failed upload stays silent: an unreachable bucket or failed upload is reported only after `FM_HANDOFF_ALARM_FAILURES` (default 3) consecutive failures, or at once when the last successful upload is older than `FM_HANDOFF_ALARM_AGE` (default 3600 seconds, or the backup interval plus 3600 when the interval is above 900 and the variable is unset); a successful upload clears the count.
 Before each upload the lease is checked, and a machine that finds the lease gone - in the check or in the worker - stops uploading, refuses future lock claims, and wakes firstmate once.
 
 The EC2 side calls two commands.

@@ -75,9 +75,10 @@
 # live. `check` only does the cheap part inside the watcher's FM_CHECK_TIMEOUT:
 # it reports the outcome of the previous background upload, detects changes, and
 # reads the lease. When data/ differs from the last sync AND either data/backlog.md
-# changed or FM_HANDOFF_BACKUP_INTERVAL (default 900) seconds have passed since the
-# last upload, it starts `backup-worker` detached (own process group, stdio closed,
-# so the watcher never waits for it) and returns. The worker takes its own
+# changed or the backup interval (config backup_interval, else
+# FM_HANDOFF_BACKUP_INTERVAL, default 900 seconds; the environment wins) has passed
+# since the last upload, it starts `backup-worker` detached (own process group,
+# stdio closed, so the watcher never waits for it) and returns. The worker takes its own
 # single-flight lock (state/.handoff-backup-worker.lock) and the operation lock,
 # re-verifies the lease, uploads with the full FM_HANDOFF_SYNC_TIMEOUT, and records
 # its outcome in state/.handoff-backup-outcome; the next `check` reports it and
@@ -87,6 +88,11 @@
 # one line so the watcher wakes firstmate. It prints only when something needs
 # attention, and repeats the same problem at most once.
 # prendi arms the check and consegna disarms it.
+#
+# With an explicit interval (config backup_interval or the environment variable) a
+# backlog change no longer starts an upload at once: it waits for the interval.
+# Temporary .handoff-manifest.* and .handoff-started.* files that an interrupted
+# worker left in state/ are removed by `check` once they are a day old.
 #
 # idle is the EC2 idle-shutdown probe: busy while any in-flight task (a
 # state/<id>.meta other than a secondmate), registered process-event source, queued wake, pending captain inbox note, or pending Relay
@@ -109,11 +115,15 @@
 #                               lease read up to half of FM_CHECK_TIMEOUT)
 #   FM_HANDOFF_SYNC_TIMEOUT     seconds per data/ sync (default 120; the detached
 #                               backup worker gets all of it, no watcher budget)
-#   FM_HANDOFF_BACKUP_INTERVAL  seconds between periodic backups (default 900)
+#   FM_HANDOFF_BACKUP_INTERVAL  seconds between periodic backups (default 900; config
+#                               backup_interval sets it when this is not in the environment)
 #   FM_HANDOFF_ALARM_FAILURES   consecutive failed backup uploads before `check`
 #                               reports a failure (default 3)
 #   FM_HANDOFF_ALARM_AGE        seconds since the last successful upload after
-#                               which `check` reports a failure at once (default 3600)
+#                               which `check` reports a failure at once (default 3600;
+#                               with a backup interval above 900 and this unset, the
+#                               interval plus 3600, so one transient failure between
+#                               two full uploads stays silent)
 #   FM_HANDOFF_SSM_TIMEOUT      seconds to wait for one SSM command (default 600)
 #   FM_HANDOFF_BACKUPS_KEEP     local pre-download copies kept (default 5)
 set -u
@@ -194,6 +204,7 @@ sha256_file() {
 
 CFG_BUCKET='' CFG_MACHINE='' CFG_PREFIX=firstmate CFG_REGION='' CFG_PROFILE=''
 CFG_EC2_INSTANCE='' CFG_EC2_MACHINE='' CFG_EC2_HOME='' CFG_EC2_USER=''
+CFG_INTERVAL=''
 CFG_IDLE_ACTIVITY=()
 CFG_EXCLUDE=()
 
@@ -225,6 +236,11 @@ load_config() {
         positive_int sync_timeout "$value"
         [ -n "${FM_HANDOFF_SYNC_TIMEOUT:-}" ] || SYNC_TIMEOUT=$value
         ;;
+      backup_interval)
+        positive_int backup_interval "$value"
+        CFG_INTERVAL=$value
+        [ -n "${FM_HANDOFF_BACKUP_INTERVAL:-}" ] || BACKUP_INTERVAL=$value
+        ;;
       *) die "config/handoff-s3 line $n has unknown key '$key'" ;;
     esac
   done < "$CONFIG_FILE"
@@ -234,6 +250,11 @@ load_config() {
   CFG_PREFIX=${CFG_PREFIX%/}
   [ -z "$CFG_EC2_MACHINE" ] || [[ "$CFG_EC2_MACHINE" =~ ^[A-Za-z0-9._-]+$ ]] || die "config/handoff-s3 ec2_machine= is invalid"
   S3_BASE="s3://$CFG_BUCKET/$CFG_PREFIX"
+  # A long interval keeps the last full upload old by design: the age alarm
+  # follows it unless FM_HANDOFF_ALARM_AGE is set.
+  if [ -z "${FM_HANDOFF_ALARM_AGE:-}" ] && [ "$BACKUP_INTERVAL" -gt 900 ]; then
+    ALARM_AGE=$((BACKUP_INTERVAL + 3600))
+  fi
 }
 
 aws_run() {  # <timeout> <aws args...>
@@ -544,6 +565,13 @@ upload() {
   rm -f "$REPORTED" "$FAILURES"
   [ "$(outcome_field result)" = running ] || rm -f "$OUTCOME"
   UPLOADED_ID=$id
+}
+
+# clean_stale_temp: temporary files of workers that were killed mid-upload. Run
+# under the operation lock, so no upload of this home is running.
+clean_stale_temp() {
+  find "$STATE" -maxdepth 1 -type f \( -name '.handoff-manifest.??????' -o -name '.handoff-started.??????' \) \
+    -mmin +1440 -exec rm -f -- {} + 2>/dev/null || true
 }
 
 prune_backups() {
@@ -1119,6 +1147,7 @@ action_check() {
   [ "$(held_field status)" = held ] || return 0
   backup_worker_alive && return 0
   op_lock try || return 0
+  clean_stale_temp
   budget=${FM_CHECK_TIMEOUT:-30}
   case "$budget" in ''|*[!0-9]*) budget=30 ;; esac
   # The lease read gets up to half the budget, so a slow but working link never
@@ -1129,7 +1158,7 @@ action_check() {
   SMALL_TIMEOUT=$lease_timeout
   data_touched || return 0
   elapsed=$(( $(now_epoch) - last ))
-  if [ "$elapsed" -lt "$BACKUP_INTERVAL" ] && ! [ "$DATA/backlog.md" -nt "$LAST_UPLOAD_EPOCH" ]; then
+  if [ "$elapsed" -lt "$BACKUP_INTERVAL" ] && { [ -n "$CFG_INTERVAL" ] || [ -n "${FM_HANDOFF_BACKUP_INTERVAL:-}" ] || ! [ "$DATA/backlog.md" -nt "$LAST_UPLOAD_EPOCH" ]; }; then
     return 0
   fi
   read_lease
