@@ -5749,7 +5749,28 @@ test_teardown_completes_while_docker_hangs() {
   pass "a hanging docker is reported and queued while teardown completes"
 }
 
+test_teardown_leaves_an_unpushed_clone_in_the_task_folder() {
+  local case_dir rc own=/tmp/fm-task-x1
+  mkdir "$own" 2>/dev/null || fail "unpushed-clone: $own is in use, run again later"
+  case_dir=$(make_case unpushed-clone)
+  write_meta "$case_dir" no-mistakes ship
+  printf 'tasktmp=%s\n' "$own" >> "$case_dir/state/task-x1.meta"
+  git init -q "$own/clone"
+  git -C "$own/clone" remote add origin https://example.invalid/x.git
+  git -C "$own/clone" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m work
+  echo scratch > "$own/scratch"
+  run_teardown "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr"; rc=$?
+  expect_code 0 "$rc" "unpushed-clone: teardown should complete: $(cat "$case_dir/stderr")"
+  assert_present "$own/clone/.git/HEAD" "unpushed-clone: the clone was removed"
+  assert_absent "$own/scratch" "unpushed-clone: the scratch beside it stayed"
+  assert_absent "$case_dir/state/task-x1.meta" "unpushed-clone: the task record survived"
+  assert_grep "repository $own/clone (has commits that are on no remote)" "$case_dir/stdout" "unpushed-clone: not reported"
+  rm -rf "$own"
+  pass "teardown keeps and reports a clone with unpushed commits in the task's folder"
+}
+
 test_teardown_cleans_docker_leftovers_only_after_landing
+test_teardown_leaves_an_unpushed_clone_in_the_task_folder
 test_teardown_completes_while_docker_hangs
 test_local_only_fork_remote_allows
 test_teardown_closes_the_backlog_item_itself

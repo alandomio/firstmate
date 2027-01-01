@@ -674,7 +674,8 @@ An existing ledger is left untouched while recording is disabled.
 
 Closing a task removes the Docker objects and temporary folders that provably belong to it, with no opt-in.
 Two optional local, gitignored files adjust what it may touch, one entry per line with `#` comments, and neither is inherited by secondmate homes.
-`config/cleanup-protected` lists shell patterns of Docker names that are never removed, on top of the built-in shared services; list a machine's shared databases there.
+`config/cleanup-protected` lists shell patterns of Docker container, image, volume, and network names that are never removed, on top of the built-in shared services.
+A service that exists before a task is already kept when the task recreates it; list a machine's shared services and databases there as a second barrier, one file for each home on each machine.
 `config/cleanup-roots` adds folders under which a worker may record a path for removal, on top of `/tmp`, `/var/tmp`, and `~/.android/avd`.
 `bin/fm-task-cleanup.sh leftovers` lists older leftovers without a mark and deletes nothing.
 [`bin/fm-task-cleanup.sh`](../bin/fm-task-cleanup.sh)'s header owns the marks, the removal rules, the time limits, and the commands.
@@ -3027,7 +3028,8 @@ FM_CREW_STATE_NM_TIMEOUT=10   # seconds allowed per no-mistakes query inside fm-
 FM_TEARDOWN_NM_TIMEOUT=10    # seconds allowed per no-mistakes query or abort inside fm-teardown.sh
 FM_TEARDOWN_PROCESS_SCAN_TIMEOUT_SECS=30   # whole seconds allowed per leftover-process scan inside fm-teardown.sh; a failed or capped lsof scan switches to reading /proc on Linux, and teardown refuses, --force included, only when that cannot answer either; the cap bounds scans that can be killed, and an lsof stuck in uninterruptible kernel sleep can still hold teardown past it
 FM_CLEANUP_DOCKER_TIMEOUT=20   # seconds allowed per docker call inside fm-task-cleanup.sh; past it the docker client is killed and the Docker part waits for a retry
-FM_CLEANUP_TOTAL_TIMEOUT=120   # seconds allowed for the cleanup of one task
+FM_CLEANUP_TOTAL_TIMEOUT=120   # seconds allowed for the Docker part of one task's cleanup; its folders get at least 60 more
+FM_CLEANUP_RETRY_LIMIT=259200  # seconds after a task closed during which an unfinished cleanup is retried; past it the cleanup is only listed
 FM_CLEANUP_SIZE_TIMEOUT=3600   # seconds allowed for docker to measure volumes in fm-task-cleanup.sh leftovers --sizes
 FM_BEARINGS_QUOTA_TIMEOUT=20   # seconds bounding the one quota-axi read inside fm-bearings-quota.sh; a timeout degrades the board's quota panel to unavailable
 FM_CREW_STATE_RUNS_LIMIT=200  # plain runs-ledger rows scanned for fallback attribution; does not change the CLI's AXI overview window (selection owner: bin/fm-nm-run-lib.sh)

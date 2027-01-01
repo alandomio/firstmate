@@ -31,6 +31,9 @@ KINDS = ("path", "container", "volume", "network", "image")
 DEFAULT_PROTECTED = ("*llama*", "*osrm*", "*nominatim*", "*agentmemory*", "*runner*", "buildx_*", "*buildkit*")
 DEFAULT_ROOTS = ("/tmp", "/var/tmp", "~/.android/avd")
 SMALL = 10 * 1000 * 1000
+# Mounts many unrelated containers share, so they tell nothing about a service.
+COMMON_MOUNTS = ("/var/run", "/run", "/etc", "/dev", "/proc", "/sys", "/tmp/.X11-unix")
+COMPOSE_FILES = ("compose.yaml", "compose.yml", "docker-compose.yml", "docker-compose.yaml")
 DENIED_TMP = (".*", "tmux-*", "ssh-*", "systemd-*", "dbus-*", "snap*")
 
 
@@ -194,9 +197,15 @@ class Docker:
             except ValueError:
                 raise DockerUnavailable("docker %s inspect gave unreadable output" % kind)
             missing = [line for line in err.splitlines() if line.strip()]
-            if code and (not missing or not all(re.search("no such|not found", line, re.I) for line in missing)):
+            if code and (not missing or not all(re.search("no such|not found|invalid reference format", line, re.I) for line in missing)):
                 raise DockerUnavailable("docker %s inspect failed: %s" % (kind, first_line(err)))
         return rows
+
+    def all(self, kind):
+        """Inspect rows of every container, volume, or network there is."""
+        if kind == "container":
+            return self.inspect(kind, self.lines("ps", "-aq", "--no-trunc"))
+        return self.inspect(kind, self.lines(kind, "ls", "-q"))
 
     def one(self, kind, name):
         rows = self.inspect(kind, [name])
@@ -246,6 +255,43 @@ def container_name(row):
 
 def container_volumes(row):
     return [m["Name"] for m in row.get("Mounts") or [] if m.get("Type") == "volume" and m.get("Name")]
+
+
+def container_mounts(row):
+    """Named volumes and host folders that tell which service a container is."""
+    found = [v for v in container_volumes(row) if not re.fullmatch(r"[0-9a-f]{64}", v)]
+    for mount in row.get("Mounts") or []:
+        source = mount.get("Source") or ""
+        if mount.get("Type") == "bind" and not any(source == c or source.startswith(c + "/") for c in COMMON_MOUNTS):
+            found.append(source)
+    return sorted(set(found))
+
+
+def image_repository(row):
+    name = ((row.get("Config") or {}).get("Image") or "").split("@")[0]
+    return name[:name.rfind(":")] if ":" in name.rsplit("/", 1)[-1] else name
+
+
+def is_running(row):
+    return bool((row.get("State") or {}).get("Running"))
+
+
+def identity(kind, row):
+    """(what only this very object has, when it was made) of an inspected one.
+
+    A volume has no id, so its creation time stands in for one.
+    """
+    if kind == "volume":
+        return row.get("CreatedAt") or "", row.get("CreatedAt")
+    if kind == "image":
+        return row["Id"], (row.get("Metadata") or {}).get("LastTagTime")
+    return row["Id"], row.get("Created")
+
+
+def folder_identity(path, info):
+    """(identity, creation time or None): an inode number alone is reused."""
+    born = birth_time(path, info)
+    return "%d:%s" % (info.st_ino, born), born
 
 
 # --- paths ------------------------------------------------------------------
@@ -311,6 +357,8 @@ def locate(path, config, protected):
                 why == "the home directory" and full.startswith(os.path.realpath(other) + "/")
             ):
                 raise Refused("overlaps %s" % why)
+        if any(r == full or r.startswith(full + "/") for _, r in allowed_roots(config)):
+            raise Refused("one of the allowed folders itself")
         return real, rel
     raise Refused("outside the allowed folders")
 
@@ -349,15 +397,18 @@ def open_parent(root, rel):
 class Eraser:
     """Removes one tree through directory descriptors, so a link is never followed."""
 
-    def __init__(self, device, deadline):
+    def __init__(self, device, deadline, spared=()):
         self.device = device
         self.deadline = deadline
+        self.spared = spared
         self.freed = 0
         self.failed = 0
 
-    def erase(self, parent, name):
+    def erase(self, parent, name, path):
         if time.monotonic() > self.deadline:
             raise OutOfTime()
+        if path in self.spared:
+            return
         try:
             info = os.stat(name, dir_fd=parent, follow_symlinks=False)
             if not stat.S_ISDIR(info.st_mode):
@@ -377,9 +428,11 @@ class Eraser:
                 if info.st_uid == os.geteuid() and info.st_mode & 0o700 != 0o700:
                     os.fchmod(fd, 0o700)
                 for child in os.listdir(fd):
-                    self.erase(fd, child)
+                    self.erase(fd, child, path + "/" + child)
             finally:
                 os.close(fd)
+            if any(s.startswith(path + "/") for s in self.spared):
+                return
             os.rmdir(name, dir_fd=parent)
             self.freed += info.st_blocks * 512
         except FileNotFoundError:
@@ -388,7 +441,9 @@ class Eraser:
             self.failed += 1
 
 
-def birth_time(path):
+def birth_time(path, info):
+    if hasattr(info, "st_birthtime"):
+        return int(info.st_birthtime) or None
     try:
         out = subprocess.run(["stat", "-c", "%W", path], capture_output=True, text=True, timeout=5).stdout.strip()
     except (OSError, subprocess.SubprocessError):
@@ -424,14 +479,61 @@ def process_using(path):
     return None
 
 
-def holds_repository(path):
-    base = path.count("/")
-    for folder, names, files in os.walk(path):
-        if ".git" in names or ".git" in files or ("HEAD" in files and "objects" in names):
+def look_through(path, deadline, whole, files_after=None, folders_after=None):
+    """(repositories, first entry changed after the given times) of a tree.
+
+    Looks at every level; with whole, refuses a tree it could not read in full.
+    """
+    def unreadable(error):
+        if whole:
+            raise Refused("part of it cannot be read")
+
+    repositories = []
+    for folder, names, files in os.walk(path, onerror=unreadable):
+        if time.monotonic() > deadline:
+            raise OutOfTime()
+        if ".git" in names or ".git" in files or ("HEAD" in files and "objects" in names and os.path.basename(folder) != ".git"):
+            repositories.append(folder)
+        if files_after is None:
+            continue
+        for name, limit in [(f, files_after) for f in files] + [("", folders_after)]:
+            try:
+                changed = os.lstat(os.path.join(folder, name)).st_ctime
+            except FileNotFoundError:
+                continue
+            if changed > limit:
+                return repositories, os.path.join(folder, name)
+    return repositories, None
+
+
+def has_unpushed_work(repository):
+    """True for a clone of a remote repository with commits on no remote.
+
+    A repository without a remote host, such as a test fixture, has nowhere to
+    push and is scratch.
+    """
+    base = os.path.join(repository, ".git")
+    base = base if os.path.isdir(base) else repository
+    try:
+        with open(os.path.join(base, "config"), encoding="utf-8", errors="replace") as handle:
+            text = handle.read()
+    except OSError:
+        return False
+    if not re.search(r"^\s*url\s*=\s*(?!file:)(?:[a-z+]+://|[^/\s:]+:)", text, re.M):
+        return False
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    git = ["git", "--git-dir", base, "-c", "core.fsmonitor=false"]
+    known = ["--remotes"] + (["FETCH_HEAD"] if os.path.exists(os.path.join(base, "FETCH_HEAD")) else [])
+    for known in (known, ["--remotes"]):  # an empty FETCH_HEAD is not a revision
+        try:
+            head = subprocess.run([*git, "rev-parse", "-q", "--verify", "HEAD"], env=env, capture_output=True, timeout=10)
+            own = ["--branches", "--glob=refs/stash"] + (["HEAD"] if head.returncode == 0 else [])
+            found = subprocess.run([*git, "rev-list", "-n1", *own, "--not", *known], env=env, capture_output=True, timeout=10)
+        except (OSError, subprocess.SubprocessError):
             return True
-        if folder.count("/") - base >= 3:
-            names[:] = []
-    return False
+        if found.returncode == 0:
+            return bool(found.stdout.strip())
+    return True
 
 
 # --- cleaning ---------------------------------------------------------------
@@ -513,11 +615,14 @@ class Cleaner:
         self.closing = closing
         self.task, self.token = record["id"], record["home"]
         self.project = project_name(self.task, self.token)
-        self.started = record["started"]
+        self.started, self.closed = record["started"], record["closed"]
+        self.tried = record.get("tried", self.closed)
+        self.own_folder = record.get("own_folder")
         self.entries = record["entries"]
+        self.spared = False
         self.config, self.others, self.deadline, self.report = config, others, deadline, report
         self.keep = {(r.get("what"), r.get("value")) for r in self.entries if r.get("kind") == "keep"}
-        self.guarded = list(DEFAULT_PROTECTED) + config_lines(config, "cleanup-protected")
+        self.guarded = list(DEFAULT_PROTECTED) + config_lines(config, "cleanup-protected") + record["protected"]
 
     def of(self, kind):
         return [r for r in self.entries if r.get("kind") == kind and isinstance(r.get("value"), str)]
@@ -537,9 +642,52 @@ class Cleaner:
     def foreign(self, labels):
         return LABEL_TASK in labels and not self.marked(labels)
 
-    def since_start(self, text):
+    def own(self, labels):
+        return self.marked(labels) or labels.get(COMPOSE_PROJECT) == self.project
+
+    def not_its_time(self, text):
+        """Why an object made at this time cannot be the task's, or None."""
         when = parse_time(text)
-        return when is not None and when >= self.started
+        if when is None:
+            return "its age cannot be read"
+        if when < self.started:
+            return "older than the task"
+        # While the task is closing its own last objects are this recent.
+        if not self.closing and when > self.closed:
+            return "made after the task closed"
+        return None
+
+    def not_recorded(self, kind, row, *names):
+        """Why a hand-written record does not prove this object, or None."""
+        rows = [r for r in self.of(kind) if r["value"] in names]
+        if not any(r.get("id") for r in rows):
+            return "recorded without proof of which one it is"
+        if not any(r.get("id") == identity(kind, row)[0] for r in rows):
+            return "not the one the task recorded"
+        return None
+
+    def predecessor(self, kind, name, same):
+        """Why this name belongs to someone else, or None: an unmarked object
+        had it, so the task at most made that one again."""
+        for row in self.of("before"):
+            if row.get("what") == kind and row["value"] == name and (row.get("start") or row.get("id") != same):
+                return "was there before the task made it again"
+        return None
+
+    def stand_in(self, row, everything):
+        """Name of the vanished or stopped service this container replaces."""
+        single = COMPOSE_PROJECT not in labels_of(row)
+        for old in self.of("before"):
+            if old.get("what") != "container" or old.get("id") == row["Id"]:
+                continue
+            there = everything.get(old.get("id"))
+            if there and (is_running(there) or not old.get("running")):
+                continue
+            if set(old.get("mounts") or []) & set(container_mounts(row)):
+                return old["value"]
+            if single and old.get("image") and old["image"] == image_repository(row):
+                return old["value"]
+        return None
 
     def keeps(self, kind, name, why):
         self.report.kept.append((kind, name, why))
@@ -551,12 +699,12 @@ class Cleaner:
         docker = Docker(self.deadline)
         if not docker_is_local(docker.env):
             raise DockerUnavailable("the active docker context is not on this machine")
-        everything = {row["Id"]: row for row in docker.inspect("container", docker.lines("ps", "-aq", "--no-trunc"))}
+        everything = {row["Id"]: row for row in docker.all("container")}
         before = docker.free_space()
         try:
-            anonymous = self.containers(docker, everything)
+            self.containers(docker, everything)
             self.networks(docker, everything)
-            self.volumes(docker, everything, anonymous)
+            self.volumes(docker, everything)
             self.images(docker, everything)
         finally:
             if before is not None and any(kind != "path" for kind, _, _ in self.report.removed):
@@ -581,6 +729,9 @@ class Cleaner:
 
     def containers(self, docker, everything):
         recorded = {r["value"] for r in self.of("container")}
+        for name in [container_name(r) for r in everything.values()]:
+            if any(r.get("what") == "container" and r["value"] == name for r in self.of("again")):
+                self.keeps("container", name, "was there before the task made it again")
         own = {}
         for cid, row in everything.items():
             labels, name = labels_of(row), container_name(row)
@@ -598,30 +749,43 @@ class Cleaner:
                 if image and LABEL_TASK in labels_of(image):
                     self.keeps("container", name, "its mark comes from its image")
                     continue
-            if by_record and not (by_label or by_project) and not self.since_start(row.get("Created")):
-                self.keeps("container", name, "older than the task")
+            restart = ((row.get("HostConfig") or {}).get("RestartPolicy") or {}).get("Name")
+            old = self.stand_in(row, everything)
+            why = self.not_its_time(row.get("Created")) or self.predecessor("container", name, cid)
+            if not why and not (by_label or by_project):
+                why = self.not_recorded("container", row, name, cid)
+            if why:
+                self.keeps("container", name, why)
+            elif old:
+                self.keeps("container", name, "takes the place of %s" % old)
             elif labels.get(LABEL_KEEP) or ("container", name) in self.keep or ("container", cid) in self.keep:
                 self.keeps("container", name, "the task asked to keep it")
             elif any(key.startswith("com.docker.swarm.") for key in labels):
                 self.keeps("container", name, "managed by a service")
             elif self.is_protected(name, (row.get("Config") or {}).get("Image")):
                 self.keeps("container", name, "protected shared service")
+            elif restart in ("always", "unless-stopped") and not by_record and COMPOSE_PROJECT not in labels:
+                self.keeps("container", name, "restarts by itself, like a service")
             else:
                 own[cid] = row
-        anonymous = set()
+        leaving = {}
         for cid, row in own.items():
             name = container_name(row)
             user = next((container_name(o) for i, o in everything.items() if i not in own and leans_on(o, cid, name)), None)
             if user:
                 self.keeps("container", name, "used by container %s" % user)
-                continue
-            volumes = container_volumes(row)
-            if self.remove(docker, "container", name, "rm", "-f", "-v", cid):
-                anonymous.update(volumes)
-                everything[cid] = None
-        for cid in [i for i, row in everything.items() if row is None]:
-            del everything[cid]
-        return anonymous
+            else:
+                leaving[cid] = row
+        # Nothing names these volumes once their container is gone, so they are
+        # written down first, for this pass and for a retry.
+        nameless = sorted({v for row in leaving.values() for v in container_volumes(row)})
+        for volume in docker.inspect("volume", nameless) if nameless else []:
+            if ANONYMOUS in labels_of(volume):
+                self.entries.append({"kind": "volume", "value": volume["Name"], "by": "shim", "id": identity("volume", volume)[0]})
+        self.save()
+        for cid, row in leaving.items():
+            if self.remove(docker, "container", container_name(row), "rm", "-f", cid):
+                del everything[cid]
 
     def named(self, docker, kind):
         names = []
@@ -635,12 +799,14 @@ class Cleaner:
             labels, name = labels_of(row), row["Name"]
             if self.foreign(labels):
                 continue
-            if not (self.marked(labels) or labels.get(COMPOSE_PROJECT) == self.project):
+            why = self.not_its_time(row.get("Created")) or self.predecessor("network", name, row["Id"])
+            if not self.own(labels):
                 if name not in recorded and row["Id"] not in recorded:
                     continue
-                if not self.since_start(row.get("Created")):
-                    self.keeps("network", name, "older than the task")
-                    continue
+                why = why or self.not_recorded("network", row, name, row["Id"])
+            if why:
+                self.keeps("network", name, why)
+                continue
             user = next((
                 container_name(c) for c in everything.values()
                 if name in ((c.get("NetworkSettings") or {}).get("Networks") or {})
@@ -654,31 +820,22 @@ class Cleaner:
             else:
                 self.remove(docker, "network", name, "network", "rm", row["Id"])
 
-    def volumes(self, docker, everything, anonymous):
-        recorded = {r["value"]: r for r in self.of("volume")}
-        names = list(dict.fromkeys(self.named(docker, "volume") + list(recorded) + sorted(anonymous)))
-        present = {row["Name"]: row for row in docker.inspect("volume", names)}
-        for name in names:
-            row = present.get(name)
-            if row is None:
-                if name in anonymous:  # removed together with its container
-                    self.report.removed.append(("volume", name[:12], None))
-                continue
-            labels, shown = labels_of(row), name[:12] if ANONYMOUS in labels_of(row) else name
+    def volumes(self, docker, everything):
+        recorded = [r["value"] for r in self.of("volume")]
+        by_hand = {r["value"] for r in self.of("volume") if r.get("by") != "shim"}
+        for row in docker.inspect("volume", list(dict.fromkeys(self.named(docker, "volume") + recorded))):
+            labels, name = labels_of(row), row["Name"]
+            shown = name[:12] if ANONYMOUS in labels else name
             if self.foreign(labels):
                 continue
-            if not (self.marked(labels) or labels.get(COMPOSE_PROJECT) == self.project):
-                entry = recorded.get(name)
-                if entry is None:
-                    # Seen only as a mount of a removed container: a named volume
-                    # without the mark existed before, so it is not this task's.
-                    if ANONYMOUS not in labels:
-                        continue
-                elif entry.get("by") == "shim" and ANONYMOUS not in labels:
+            why = self.not_its_time(row.get("CreatedAt")) or self.predecessor("volume", name, identity("volume", row)[0])
+            if not self.own(labels):
+                if name not in by_hand and ANONYMOUS not in labels:
                     continue
-                if not self.since_start(row.get("CreatedAt")):
-                    self.keeps("volume", shown, "older than the task")
-                    continue
+                why = why or self.not_recorded("volume", row, name)
+            if why:
+                self.keeps("volume", shown, why)
+                continue
             user = next((container_name(c) for c in everything.values() if name in container_volumes(c)), None)
             if self.is_protected(name):
                 self.keeps("volume", shown, "protected shared service")
@@ -698,9 +855,14 @@ class Cleaner:
             if row is None:
                 continue
             tags = [t for t in row.get("RepoTags") or [] if t != "<none>:<none>"]
+            tagged = parse_time(identity("image", row)[1])
+            if not self.closing and (tagged is None or tagged > self.closed):
+                self.keeps("image", entry["value"], "tagged again after the task closed")
+                continue
             if entry.get("by") != "shim":
-                if not self.since_start((row.get("Metadata") or {}).get("LastTagTime")):
-                    self.keeps("image", entry["value"], "older than the task")
+                why = self.not_recorded("image", row, entry["value"]) or self.not_its_time(entry.get("made"))
+                if why:
+                    self.keeps("image", entry["value"], why)
                     continue
                 value = entry["value"]
                 refs = [value] + ([value + ":latest"] if ":" not in value.rsplit("/", 1)[-1] else [])
@@ -731,9 +893,13 @@ class Cleaner:
                     self.report.pending.append(("image", shown, "a name could not be removed"))
 
     def paths(self, others_known):
-        rows = [(r["value"], False) for r in self.of("path")]
-        rows.append(("/tmp/fm-%s" % self.task, True))
-        for path, standard in dict(rows).items():
+        rows = {r["value"]: r.get("id") for r in self.of("path")}  # the last record wins
+        mine = "/tmp/fm-%s" % self.task
+        rows.pop(mine, None)
+        if self.own_folder:
+            rows[mine] = self.own_folder
+        for path, known in rows.items():
+            standard = path == mine
             if not os.path.lexists(path):
                 continue
             if not others_known and not (standard and self.closing):
@@ -743,7 +909,7 @@ class Cleaner:
                 self.keeps("path", path, "the task asked to keep it")
                 continue
             try:
-                self.erase(path, standard)
+                self.erase(path, known, standard)
             except Refused as reason:
                 self.keeps("path", path, str(reason))
             except OutOfTime:
@@ -751,30 +917,51 @@ class Cleaner:
             except OSError as error:
                 self.report.pending.append(("path", path, error.strerror))
 
-    def erase(self, path, standard):
+    def erase(self, path, known, standard):
         root, rel = locate(path, self.config, self.others.paths)
         full = root + "/" + "/".join(rel)
         parent, info = open_parent(root, rel)
         try:
+            same, born = folder_identity(full, info)
+            if not (standard and self.closing):
+                if not known:
+                    raise Refused("recorded without proof of which one it is")
+                if known != same:
+                    raise Refused("not the one the task left")
             if not standard:
-                born = birth_time(full)
-                if born is not None and born < int(self.started):
+                if born is None:
+                    raise Refused("its age cannot be read")
+                if born < int(self.started):
                     raise Refused("older than the task")
-                if holds_repository(full):
-                    raise Refused("contains a git repository")
+            # Removing a part of it changed its folders up to the last attempt,
+            # but a file never changes unless someone else writes it.
+            limits = () if self.closing else (self.closed, self.tried)
+            self.spared = self.spared or standard  # until the search has an answer
+            repositories, changed = look_through(full, self.deadline, not standard, *limits)
+            if changed:
+                raise Refused("changed after the task closed: %s" % changed)
+            if repositories and not standard:
+                raise Refused("contains a git repository")
+            spared = {r for r in repositories if has_unpushed_work(r)}
             # At task close the endpoint is gone and its processes were ended;
             # a retry runs later, when the folder may have a new user.
             pid = None if standard and self.closing else process_using(full)
             if pid:
                 raise Refused("in use by process %s" % pid)
-            eraser = Eraser(info.st_dev, self.deadline)
+            now = os.stat(rel[-1], dir_fd=parent, follow_symlinks=False)
+            if (now.st_ino, now.st_dev) != (info.st_ino, info.st_dev):
+                raise Refused("replaced while it was checked")
+            for repository in sorted(spared):
+                self.keeps("repository", repository, "has commits that are on no remote")
+            self.spared = bool(spared) if standard else self.spared
+            eraser = Eraser(info.st_dev, self.deadline, spared)
             try:
-                eraser.erase(parent, rel[-1])
+                eraser.erase(parent, rel[-1], full)
             finally:
                 left = os.path.lexists(full)
                 if eraser.freed or not left:
                     self.report.removed.append(("path", path + (" (part)" if left else ""), eraser.freed))
-            if left:
+            if left and (eraser.failed or not spared):
                 raise Refused("%d entries could not be removed" % max(1, eraser.failed))
         finally:
             os.close(parent)
@@ -823,26 +1010,38 @@ def settle(record, queued, options, closing):
     others = OtherTasks(options["states"], record["state"], record["id"])
     others.paths += [(p, "firstmate's own files") for p in (options["home"], record["state"], os.path.dirname(os.path.realpath(__file__)))]
     cleaner = Cleaner(record, config, others, deadline, report, closing)
+    cleaner.save = lambda: write_json(queued, record)
     if record.get("bad"):
         cleaner.keeps("record", "%d lines" % record["bad"], "unreadable")
     for entry in cleaner.of("foreign-project"):
         cleaner.keeps("compose project", entry["value"], "not marked as this task's")
+    docker_done = True
     if cleaner.uses_docker():
         if not known:
+            docker_done = False
             report.pending.append(("docker", "objects", "other homes could not be read"))
         else:
             try:
                 cleaner.docker_objects()
             except DockerUnavailable as reason:
                 report.pending.append(("docker", "objects", str(reason)))
+            docker_done = not any(kind != "path" for kind, _, _ in report.pending)
+    # Docker may have used up the time; the folders do not depend on it.
+    cleaner.deadline = max(deadline, time.monotonic() + 60)
     cleaner.paths(known)
     if report.pending:
+        # What was handled is over: the same name later is someone else's.
+        late = {value for kind, value, _ in report.pending if kind == "path"}
+        record["entries"] = [r for r in record["entries"]
+                             if (r["value"] in late if r.get("kind") == "path" else r.get("kind") == "keep" or not docker_done)]
+        record["own_folder"] = record["own_folder"] if "/tmp/fm-%s" % record["id"] in late else None
+        record["tried"], record["bad"] = time.time(), 0
         record["attempts"] = record.get("attempts", 0) + 1
         record["last_error"] = "; ".join("%s %s: %s" % row for row in report.pending)
         write_json(queued, record)
     else:
         os.unlink(queued)
-    return report
+    return report, cleaner.spared
 
 
 def command_clean(options, task):
@@ -855,7 +1054,13 @@ def command_clean(options, task):
     if header is None or header.get("id") != task or header.get("home") != token or not isinstance(header.get("started"), (int, float)):
         # Without a trustworthy record only the task's own folder is provably its.
         entries, bad, header = [], 0, {"started": 0}
-    record = {"id": task, "home": token, "state": state, "started": header["started"], "entries": entries, "bad": bad}
+    try:
+        own_folder = folder_identity("/tmp/fm-" + task, os.lstat("/tmp/fm-" + task))[0]
+    except OSError:
+        own_folder = None
+    record = {"id": task, "home": token, "state": state, "started": header["started"], "closed": time.time(),
+              "entries": entries, "bad": bad, "own_folder": own_folder,
+              "protected": config_lines(options["config"], "cleanup-protected")}
     queue = os.path.join(options["queue"], "cleanup-retry")
     os.makedirs(queue, mode=0o700, exist_ok=True)
     queued = os.path.join(queue, "%s.%d.json" % (task, int(header["started"])))
@@ -865,9 +1070,9 @@ def command_clean(options, task):
         if not held:
             print("cleanup %s: nothing removed; another cleanup is running, to retry at the next heartbeat" % task)
             return 3
-        report = settle(record, queued, options, closing=True)
+        report, spared = settle(record, queued, options, closing=True)
     print(report.line())
-    return 3 if report.pending else 0
+    return 4 if spared else 3 if report.pending else 0
 
 
 def command_retry(options):
@@ -884,13 +1089,19 @@ def command_retry(options):
                     record = json.load(handle)
                 task = record["id"]
                 live = os.path.lexists(os.path.join(record["state"], task + ".meta"))
+                waited = time.time() - record["closed"]
+                record["own_folder"], record["protected"], record["started"], record["entries"]  # all or none
             except (OSError, ValueError, KeyError, TypeError):
                 print("cleanup retry: %s is unreadable" % queued)
                 status = 3
                 continue
             if live:  # the id is in use, so its marks may name live objects
                 continue
-            report = settle(record, queued, options, closing=False)
+            if waited > env_seconds("FM_CLEANUP_RETRY_LIMIT", 3 * 86400):
+                os.replace(queued, queued[:-5] + ".gave-up")
+                print("cleanup %s: given up after %d h; still there: %s" % (task, waited // 3600, record.get("last_error", "not tried")))
+                continue
+            report, _ = settle(record, queued, options, closing=False)
             print(report.line())
             if report.pending:
                 status = 3
@@ -914,7 +1125,8 @@ def command_prepare(options, task, worktree):
                 break
     token = home_token(options["home"])
     header, _, _ = read_manifest(manifest)
-    if header is None or header.get("id") != task:
+    first = header is None or header.get("id") != task
+    if first:
         row = {"kind": "task", "id": task, "home": token, "started": int(time.time()), "worktree": os.path.realpath(worktree)}
         fd, temporary = tempfile.mkstemp(dir=state, prefix=".leftovers-")
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
@@ -939,6 +1151,13 @@ def command_prepare(options, task, worktree):
             )
         os.chmod(target + ".new", 0o700)
         os.replace(target + ".new", target)
+    watcher = Shim("docker", reals["docker"], reals["docker"], manifest, [])
+    watcher.docker.deadline = time.monotonic() + 5
+    try:
+        if docker_is_local():
+            watcher.see("container", "volume", "network", start=first)
+    except DockerUnavailable:
+        pass  # the marking command looks again before each change
     return 0
 
 
@@ -964,8 +1183,22 @@ def command_record(options, verb, kind, value):
                 return 1
     if verb == "keep":
         append_manifest(manifest, {"kind": "keep", "what": kind, "value": value})
-    else:
-        append_manifest(manifest, {"kind": kind, "value": value, "by": "worker"})
+        return 0
+    try:
+        if kind == "path":
+            same, made = folder_identity(value, os.lstat(value))
+        elif not docker_is_local():
+            raise DockerUnavailable("the active docker context is not on this machine")
+        else:
+            row = Docker(time.monotonic() + 20).one(kind, value)
+            same, made = identity(kind, row) if row else (None, None)
+    except (OSError, DockerUnavailable) as reason:
+        print("error: %s %s is not recorded: %s" % (kind, value, reason), file=sys.stderr)
+        return 1
+    if not same:
+        print("error: there is no %s %s; record it after creating it" % (kind, value), file=sys.stderr)
+        return 1
+    append_manifest(manifest, {"kind": kind, "value": value, "by": "worker", "id": same, "made": made})
     return 0
 
 
@@ -996,8 +1229,8 @@ def split_options(args, values):
 
 
 def parse_run(args):
-    """(named volumes, image, whether a volume driver is chosen) of a run."""
-    volumes, driver, i = [], False, 0
+    """(named volumes, image, whether a volume driver is chosen, name) of a run."""
+    volumes, driver, given, i = [], False, None, 0
     while i < len(args) and args[i].startswith("-"):
         word = args[i]
         i += 1
@@ -1027,7 +1260,29 @@ def parse_run(args):
                 volumes.append(source)
         elif name == "--volume-driver":
             driver = True
-    return volumes, args[i] if i < len(args) else None, driver
+        elif name == "--name":
+            given = value
+    return volumes, args[i] if i < len(args) else None, driver, given
+
+
+def declared_project(files, folder):
+    """Project name that the compose files or their .env file give, or None."""
+    if not files:
+        while True:
+            files = [os.path.join(folder, n) for n in COMPOSE_FILES if os.path.isfile(os.path.join(folder, n))]
+            if files or folder == os.path.dirname(folder):
+                break
+            folder = os.path.dirname(folder)
+    for path, pattern in [(os.path.join(folder, ".env"), r"^\s*(?:export\s+)?COMPOSE_PROJECT_NAME\s*=\s*[\"']?([^\s\"'#]+)")] + [
+            (f, r"^name:\s*[\"']?([^\s\"'#]+)") for f in files]:
+        try:
+            with open(path, encoding="utf-8", errors="replace") as handle:
+                found = re.search(pattern, handle.read(), re.M)
+        except OSError:
+            continue
+        if found:
+            return found.group(1)
+    return None
 
 
 class Shim:
@@ -1046,6 +1301,25 @@ class Shim:
             append_manifest(self.manifest, row)
             self.entries.append(row)
 
+    def see(self, *kinds, start=False):
+        """Write down what is there without this task's mark, before a change.
+
+        A name someone else had stays theirs, even if the task makes it again.
+        """
+        own = project_name(self.header["id"], self.header["home"])
+        known = {(r.get("what"), r["value"], r.get("id")) for r in self.entries if r.get("kind") == "before"}
+        for kind in kinds:
+            for row in self.docker.all(kind):
+                labels = labels_of(row)
+                name = container_name(row) if kind == "container" else row["Name"]
+                same = identity(kind, row)[0]
+                if LABEL_TASK in labels or labels.get(COMPOSE_PROJECT) == own or ANONYMOUS in labels or (kind, name, same) in known:
+                    continue
+                more = {"start": True} if start else {}
+                if kind == "container":
+                    more.update(image=image_repository(row), mounts=container_mounts(row), running=is_running(row))
+                self.note("before", name, what=kind, id=same, **more)
+
     def plan(self):
         """(arguments to run, callback after it or None)."""
         args = self.args
@@ -1063,6 +1337,8 @@ class Shim:
         if word in ("container", "image", "buildx", "builder") and rest:
             word, start = rest[0], at + 2
         elif word in ("volume", "network"):
+            if rest[:1] and rest[0] in ("create", "rm", "remove"):
+                self.see(word)
             if rest[:1] == ["create"]:
                 self.note("docker-used", "yes")
                 return self.labelled(at + 2), None
@@ -1075,7 +1351,9 @@ class Shim:
         if word == "pull":
             _, plain = split_options(rest, {"--platform"})
             return args, self.after_images(rest[plain:plain + 1])
-        if word == "rm":
+        if word in ("rm", "remove", "stop", "kill", "rename"):
+            self.see("container")
+        if word in ("rm", "remove"):
             self.remember_volumes([a for a in rest if not a.startswith("-")])
         if word == "tag" and len(rest) == 2:
             return args, self.after_tag(rest[1])
@@ -1087,8 +1365,14 @@ class Shim:
 
     def run(self, start, rest):
         self.note("docker-used", "yes")
-        volumes, image, driver = parse_run(rest)
+        volumes, image, driver, given = parse_run(rest)
         after = None
+        # When Docker cannot tell what was there, this fails and nothing is marked.
+        self.see("container")
+        if any(r.get("what") == "container" and r["value"] == given for r in self.entries if r.get("kind") == "before"):
+            # Someone else's service made again: not marked, so not the task's.
+            self.note("again", given, what="container")
+            return self.args, None
         try:
             for name in volumes:
                 if self.docker.one("volume", name) is not None:
@@ -1188,24 +1472,26 @@ class Shim:
                 continue
             for volume in self.docker.inspect("volume", container_volumes(row)):
                 if ANONYMOUS in labels_of(volume):
-                    self.note("volume", volume["Name"])
+                    self.note("volume", volume["Name"], id=identity("volume", volume)[0])
 
     def compose(self, args, at):
         pairs, used = split_options(args[at:], COMPOSE_VALUES)
         given = dict(pairs)
+        chosen = [v for n, v in pairs if n in ("-f", "--file") and v] or [f for f in os.environ.get("COMPOSE_FILE", "").split(":") if f]
         if any(name in given for name in ("-H", "--host", "-c", "--context")):
             return args, None
         word = args[at + used] if at + used < len(args) else ""
-        files = given.get("-f") or given.get("--file") or os.environ.get("COMPOSE_FILE", "").split(":")[0]
-        folder = given.get("--project-directory") or (os.path.dirname(files) if files and files != "-" else "") or "."
+        folder = given.get("--project-directory") or (os.path.dirname(chosen[0]) if chosen and chosen[0] != "-" else "") or "."
         folder = os.path.realpath(folder)
         own = project_name(self.header["id"], self.header["home"])
-        name = given.get("-p") or given.get("--project-name") or os.environ.get("COMPOSE_PROJECT_NAME")
+        name = given.get("-p") or given.get("--project-name") or os.environ.get("COMPOSE_PROJECT_NAME") or declared_project(chosen, folder)
         inside = any(folder == base or folder.startswith(base + "/") for base in
                      (self.header.get("worktree") or "/nonexistent", os.path.realpath("/tmp"), os.path.realpath("/var/tmp")))
         if not name and inside:
             name = self.child_env["COMPOSE_PROJECT_NAME"] = own
         creates = word in ("up", "run", "create", "pull", "build")
+        if word in ("up", "run", "create", "down", "rm", "stop", "kill"):
+            self.see("container", "volume", "network")
         if creates:
             self.note("docker-used", "yes")
             if name != own and word in ("up", "run", "create"):
@@ -1414,6 +1700,10 @@ def command_leftovers(options, as_json, measure):
         print(json.dumps({"leftovers": survey.rows, "waiting": pending, "notes": survey.notes}, indent=1))
         return 0
     print("%-10s %10s %8s %-8s %-28s %s" % ("KIND", "SIZE", "AGE", "TASK IS", "PROBABLE TASK", "NAME"))
+    for path in sorted(glob.glob(os.path.join(glob.escape(options["queue"]), "cleanup-retry", "*.gave-up"))):
+        survey.notes.append("given up, still there: %s" % path)
+    if not config_lines(options["config"], "cleanup-protected"):
+        survey.notes.append("config/cleanup-protected lists no service of this machine; docs/configuration.md says what belongs there")
     small = [r for r in survey.rows if r["kind"] == "folder" and r["bytes"] is not None and r["bytes"] < SMALL]
     unmeasured = [r for r in survey.rows if r["kind"] == "folder" and r["bytes"] is None]
     for row in survey.rows:

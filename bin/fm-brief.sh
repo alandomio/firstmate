@@ -893,7 +893,10 @@ PREVENTION_RULE=${PREVENTION_RULE%$'\n'}
 # worker needs only how to leave a trail and what never to run.
 LEFTOVERS_RULE="8. Closing the task removes what it left outside the worktree, but only what is provably yours.
    Plain \`docker\` and \`docker compose\` calls from your shell mark what they create by themselves; your temporary folder \`/tmp/fm-<task-id>/\` and, on the claude harness, your scratchpad are covered too.
-   Record anything else you create, one name at a time: \`$(shell_quote "$FM_ROOT/bin/fm-task-cleanup.sh") record path|container|volume|network|image NAME\` - a build or clone folder elsewhere under /tmp, an emulator device, the containers and volumes of a compose stack you gave your own project name, or an object made through /usr/bin/docker or the Docker API.
+   Record anything else you create, one name at a time: \`$(shell_quote "$FM_ROOT/bin/fm-task-cleanup.sh") record path|container|volume|network|image NAME\` - a build folder elsewhere under /tmp, an emulator device, the containers and volumes of a compose stack you gave your own project name, or an object made through /usr/bin/docker or the Docker API.
+   Record it after creating it, and again if you create it anew: only that very object is removed. A folder holding a Git repository is never removed, so delete your own clones yourself.
+   In your worktree, \`docker compose\` without a project name works on a separate stack of your own, for \`exec\`, \`logs\`, and \`down\` too; to reach a stack that was already running, name it with \`-p NAME\`.
+   A service that was there before you and that you update or run again is not yours, and closing the task leaves it running.
    For something that must outlive the task, use the same command with \`keep\` instead of \`record\`, or add \`--label fm.keep=1\` to the container, and say so in your report.
    While you work, remove your own containers with their volumes, by name: \`docker rm -f -v NAME\`.
    Never run a Docker prune of any kind (system, volume, image, container, builder, network), not even from a script or a sub-agent: it deletes other tasks' data."

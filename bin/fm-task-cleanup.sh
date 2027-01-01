@@ -12,17 +12,22 @@
 #   fm-task-cleanup.sh record path|container|volume|network|image <name>
 #   fm-task-cleanup.sh keep path|container|volume|network|image <name>
 #       Called by a worker from its own shell. record adds something the task
-#       made that could not be marked by itself; keep protects something that
-#       must outlive the task.
+#       made that could not be marked by itself: it must exist, because its
+#       identity is written down, and is recorded again if it is made again.
+#       keep protects something that must outlive the task.
 #   fm-task-cleanup.sh clean <task-id> [--teleported]
 #       Called by bin/fm-teardown.sh once the landed-work checks have passed and
 #       the endpoint is closed. Prints one line: what was removed, the space
 #       freed, what was kept and why, and what is still to retry. Exits 3 when
-#       something is to be retried. --teleported removes nothing, because the
-#       task goes on in another home.
+#       something is to be retried, and 4 when the caller must also leave
+#       /tmp/fm-<id> alone: it holds a clone with commits on no remote, or could
+#       not be searched for one in time. --teleported removes nothing, because
+#       the task goes on in another home.
 #   fm-task-cleanup.sh retry
 #       Repeats the unfinished cleanups in state/cleanup-retry/. bin/fm-watch.sh
-#       starts it at every heartbeat that finds one.
+#       starts it at every heartbeat that finds one. After
+#       FM_CLEANUP_RETRY_LIMIT seconds (default 259200, three days) it gives up:
+#       the file is renamed to .gave-up and the leftovers command names it.
 #   fm-task-cleanup.sh leftovers [--json] [--sizes]
 #       Read-only. Lists containers, volumes, networks, images, and temporary
 #       folders with size, age, probable task, and whether that task is live or
@@ -36,12 +41,19 @@
 #   - containers, volumes, and networks get the labels fm.task=<id> and
 #     fm.home=<first 12 hex digits of the SHA-256 of the home path>; a volume
 #     first named by "docker run -v" is created with them;
-#   - a compose stack started from the task's worktree or a temporary folder,
-#     with no project name of its own, gets a project name unique to the task;
+#   - a compose stack in the task's worktree or a temporary folder, with no
+#     project name given by -p, the environment, .env, or the compose file, gets
+#     a project name unique to the task. This holds for every compose command, so
+#     exec, logs, or down there reach the task's own stack; -p <name> reaches
+#     another one;
 #   - an image that a build, pull, run, or compose brings in goes to the manifest
 #     by id, never by label, so a published image carries no mark; an image, or a
 #     name, that was there before is recorded as used, not as made;
-#   - nameless volumes of a container removed without -v go to the manifest.
+#   - nameless volumes of a container removed without -v go to the manifest;
+#   - the unmarked containers, volumes, and networks that exist at launch, and
+#     again before each call that creates, stops, or removes one, are written
+#     down as someone else's. A container run again under such a name gets no
+#     mark: it is a service the task updated, not one it made.
 # A call aimed at another host or context passes through untouched, and a failure
 # while marking never stops the call. A compose stack elsewhere or with an
 # explicit project name is not marked, and the report says so. The absolute path
@@ -51,23 +63,36 @@
 #
 # Manifest: state/<id>.leftovers, one JSON object per line, first the task's id,
 # home, start time, and worktree. Workers write it only through record and keep.
+# A recorded object is known by its id, a volume by its creation time, a path by
+# its inode and creation time.
 #
 # Removal rules. Each object is removed alone, by exact id, name, or path; no
-# prune command and no wildcard is ever used. Kept, with the reason reported:
+# prune command and no wildcard is ever used. Ownership is proved again at every
+# removal, first attempt or retry. Kept, with the reason reported:
+#   - an object older than the task, of unknown age, or made after the task
+#     closed; a recorded one that is no longer the same object; a folder in which
+#     anything changed after the task closed;
+#   - a container, volume, or network whose name someone else's object had before
+#     the task made its own; a container that took over the mounts, or outside
+#     compose the image, of someone else's container that is now gone or stopped;
+#     a container outside compose that restarts by itself, unless recorded;
 #   - anything a remaining container uses, an image or volume another live task
-#     of any local home uses, an image that also has a name this task did not
-#     give it, and an object recorded by hand but older than the task;
+#     of any local home uses, and an image that also has a name this task did not
+#     give it;
 #   - whatever carries the label fm.keep or a keep record;
 #   - names matching a built-in list of shared services (llama, osrm, nominatim,
 #     agentmemory, runners, buildx builders) or a pattern in the optional
 #     config/cleanup-protected (one shell pattern per line, # comments), where a
-#     home lists its shared databases;
+#     home lists its shared databases. The list as it was at the close stays
+#     with a queued cleanup;
 #   - build cache, which Docker cannot attribute to a task;
 #   - a path outside /tmp, /var/tmp, ~/.android/avd, and the folders listed in
 #     the optional config/cleanup-roots; one of those folders itself; a path
 #     reached through a symbolic link, on another filesystem, owned by another
-#     user, in use by a process, holding a Git repository, or overlapping the
-#     home directory, this home, or another live task.
+#     user, in use by a process, holding a Git repository at any depth, or
+#     overlapping the home directory, this home, or another live task;
+#   - inside /tmp/fm-<id>, each clone of a remote repository with commits on no
+#     remote; the rest of that folder goes.
 # The task's own running containers are stopped and removed.
 #
 # Limits: FM_CLEANUP_DOCKER_TIMEOUT (default 20) seconds for each docker call and

@@ -3445,6 +3445,7 @@ endpoint_close_refusal() {  # <subject> <backend> <target> <honors-force>
 
 # Remove what a task left outside its worktree (see the script header). The
 # outer bound only backs up the command's own time limits.
+LEFTOVERS_KEEP_TMP=
 teardown_clean_leftovers() {  # <task-id> <home> <state> <config>
   local rc=0
   local -a args=(clean "$1")
@@ -3454,17 +3455,29 @@ teardown_clean_leftovers() {  # <task-id> <home> <state> <config>
     fm_run_timed 300 "$SCRIPT_DIR/fm-task-cleanup.sh" "${args[@]}" || rc=$?
   case "$rc" in
     0|3) ;;
+    4) LEFTOVERS_KEEP_TMP=$1 ;;
     *) echo "warning: the cleanup of what $1 left on this machine did not finish; teardown continues, and any queued part is retried at the next heartbeat" >&2 ;;
   esac
 }
 
-# A home about to be removed hands its unfinished cleanups to this home.
+# A home about to be removed hands its unfinished cleanups to this home. A remote
+# home's route record lives inside the home it retires, so there nothing on this
+# machine can keep the retry, and only a warning is left.
 teardown_adopt_cleanup_retries() {  # <home>
-  local queued
-  for queued in "$1"/state/cleanup-retry/*.json; do
+  local queued own inside=0
+  local -a files=("$1"/state/cleanup-retry/*.json)
+  own=$(cd "$STATE" 2>/dev/null && pwd -P) || own=$STATE
+  case "$own/" in
+    "$(cd "$1" && pwd -P)"/*) inside=1; files+=("$STATE"/cleanup-retry/*.json) ;;
+  esac
+  for queued in "${files[@]}"; do
     [ -f "$queued" ] && [ ! -L "$queued" ] || continue
-    { mkdir -p "$STATE/cleanup-retry" && cp "$queued" "$STATE/cleanup-retry/"; } \
-      || echo "warning: could not keep the unfinished cleanup $queued" >&2
+    if [ "$inside" = 1 ]; then
+      echo "warning: the unfinished cleanup of $(basename "$queued" .json) ends with this home, so what that task left stays on this machine; fm-task-cleanup.sh leftovers lists it" >&2
+    else
+      { mkdir -p "$STATE/cleanup-retry" && cp "$queued" "$STATE/cleanup-retry/"; } \
+        || echo "warning: could not keep the unfinished cleanup $queued" >&2
+    fi
   done
 }
 
@@ -4078,7 +4091,8 @@ fm_backend_clear_transition "$BACKEND" "$STATE" "$T" || true
 # Remove the per-task temp root (/tmp/fm-<id>/, incl. its gotmp/) recorded by spawn.
 # Read before the state-file rm below; empty (pre-fix tasks without tasktmp=) is a no-op.
 # A container can leave files of another user there; they must not stop teardown.
-[ -z "$TASK_TMP" ] || rm -rf "$TASK_TMP" \
+# A clone with commits on no remote stays: the cleanup line above names it.
+[ -z "$TASK_TMP" ] || [ "$LEFTOVERS_KEEP_TMP" = "$ID" ] || rm -rf "$TASK_TMP" \
   || echo "warning: part of $TASK_TMP could not be removed; teardown continues" >&2
 # Retire only this Firstmate home's launch namespace. Its never-reused per-spawn
 # files leave the equal task-id namespace of every other home untouched.
