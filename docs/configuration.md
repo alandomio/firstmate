@@ -1931,7 +1931,7 @@ An upload is refused when `data/` is a symlink or holds none of the last synced 
 After taking the helm, rerun `bin/fm-session-start.sh` so the session acquires the lock.
 
 The periodic backup is a registered watcher check, `state/handoff-backup.check.sh`, bound through `bin/fm-check-register.sh` like the watched-tool check above.
-It uploads, without releasing the lease, when `data/` changed since the last sync and either `data/backlog.md` changed or the backup interval (`backup_interval`, else `FM_HANDOFF_BACKUP_INTERVAL`, default 900 seconds) has passed, so a backlog update is uploaded within one watcher check interval and other changes about every 15 minutes.
+It uploads, without releasing the lease, when `data/` changed since the last sync and either `data/backlog.md` changed (only while no interval is set explicitly) or the backup interval (`backup_interval`, else `FM_HANDOFF_BACKUP_INTERVAL`, default 900 seconds) has passed, so, without an explicit interval, a backlog update is uploaded within one watcher check interval and other changes about every 15 minutes.
 Each check also removes `state/.handoff-manifest.*` and `state/.handoff-started.*` temporary files that an interrupted worker left more than a day ago.
 A registered check was chosen over an operating-system timer because it runs inside the supervision loop that already owns this home's wakes on every supervised platform, needs no per-platform scheduler, and turns a lost lease or a failing upload into an ordinary wake.
 The tradeoff is that it runs only while a watcher runs, because arming it does not make supervision required; with no work under way nothing uploads until the next supervised period or `consegna`, and `bin/fm-handoff.sh backup` uploads on demand.
