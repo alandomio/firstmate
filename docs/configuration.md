@@ -1909,6 +1909,7 @@ The feature is off by default and does nothing unless the local, gitignored `con
 - `ec2_instance_id`, `ec2_machine`, `ec2_home`, and `ec2_user` (optional, all four together) enable the return flow on the machine that takes the helm back from EC2: the instance, its `machine` name, the absolute path of its firstmate home, and the user that runs it.
 - `exclude` (optional, repeatable) is a pattern relative to `data/`, with `aws s3 sync --exclude` meaning (`*` also matches `/`); matching paths are never uploaded, downloaded, or removed, so each machine keeps its own.
 - `sync_timeout` (optional, seconds) replaces the `FM_HANDOFF_SYNC_TIMEOUT` default; the environment variable still wins.
+- `backup_interval` (optional, seconds) replaces the 900-second default between full backups; the `FM_HANDOFF_BACKUP_INTERVAL` environment variable still wins, and the value is validated like `sync_timeout`. Setting it also turns on the backlog-only upload described below.
 - `idle_activity` (optional, repeatable) is a path whose recent change counts as activity for the idle probe, such as the directory where the primary harness writes its session transcripts.
 
 Only `data/` moves; symlinks inside it are not followed, and a local one stays unless the download brings something at its path; `state/`, `projects/`, and `config/` never leave the machine, so each machine keeps its own clones, runtime records, and configuration.
@@ -1930,7 +1931,13 @@ An upload is refused when `data/` is a symlink or holds none of the last synced 
 After taking the helm, rerun `bin/fm-session-start.sh` so the session acquires the lock.
 
 The periodic backup is a registered watcher check, `state/handoff-backup.check.sh`, bound through `bin/fm-check-register.sh` like the watched-tool check above.
-It uploads, without releasing the lease, when `data/` changed since the last sync and either `data/backlog.md` changed or `FM_HANDOFF_BACKUP_INTERVAL` (default 900 seconds) has passed, so a backlog update is uploaded within one watcher check interval and other changes about every 15 minutes.
+It uploads, without releasing the lease, when `data/` changed since the last sync and either `data/backlog.md` changed or the backup interval (`backup_interval`, else `FM_HANDOFF_BACKUP_INTERVAL`, default 900 seconds) has passed, so a backlog update is uploaded within one watcher check interval and other changes about every 15 minutes.
+Each full upload lists the whole bucket copy, which is the expensive part on a metered link.
+When the interval is set explicitly, a backlog change therefore starts only a one-file copy of `data/backlog.md` with no listing, and the full sync waits for the interval.
+That copy leaves the last-upload record, the manifest, and the interval clock alone, so a takeover on the other machine still sees the last full upload as what it is and downloads the whole `data/`, newer backlog included; `state/.handoff-backlog-upload` keeps the same change from being copied twice and every full upload clears it.
+The one-file copy needs a first full upload from this machine and a `backlog.md` that no `exclude` pattern hides; without those, or without an explicit interval, a backlog change starts a full upload as before.
+A full upload on every changed file set was kept rather than uploading only the files the manifest says changed: the manifest is recorded after the sync, so a file edited while the sync runs would be recorded as uploaded and stay out of the bucket until the next full sync.
+Each check also removes `state/.handoff-manifest.*` and `state/.handoff-started.*` temporary files that an interrupted worker left more than a day ago.
 A registered check was chosen over an operating-system timer because it runs inside the supervision loop that already owns this home's wakes on every supervised platform, needs no per-platform scheduler, and turns a lost lease or a failing upload into an ordinary wake.
 The tradeoff is that it runs only while a watcher runs, because arming it does not make supervision required; with no work under way nothing uploads until the next supervised period or `consegna`, and `bin/fm-handoff.sh backup` uploads on demand.
 The upload itself does not run inside the check, because a large `data/` takes longer than the watcher's `FM_CHECK_TIMEOUT` (default 30 seconds).
