@@ -3028,6 +3028,7 @@ FM_CREW_STATE_NM_TIMEOUT=10   # seconds allowed per no-mistakes query inside fm-
 FM_TEARDOWN_NM_TIMEOUT=10    # seconds allowed per no-mistakes query or abort inside fm-teardown.sh
 FM_TEARDOWN_PROCESS_SCAN_TIMEOUT_SECS=30   # whole seconds allowed per leftover-process scan inside fm-teardown.sh; a failed or capped lsof scan switches to reading /proc on Linux, and teardown refuses, --force included, only when that cannot answer either; the cap bounds scans that can be killed, and an lsof stuck in uninterruptible kernel sleep can still hold teardown past it
 FM_CLEANUP_DOCKER_TIMEOUT=20   # seconds allowed per docker call inside fm-task-cleanup.sh; past it the docker client is killed and the Docker part waits for a retry
+FM_CLEANUP_LOCK_TIMEOUT=30     # seconds a closing task waits for another cleanup of the same home; past it its whole cleanup waits for a retry
 FM_CLEANUP_TOTAL_TIMEOUT=120   # seconds allowed for the Docker part of one task's cleanup; its folders get at least 60 more
 FM_CLEANUP_RETRY_LIMIT=259200  # seconds after a task closed during which an unfinished cleanup is retried; past it the cleanup is only listed
 FM_CLEANUP_SIZE_TIMEOUT=3600   # seconds allowed for docker to measure volumes in fm-task-cleanup.sh leftovers --sizes

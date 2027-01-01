@@ -3456,7 +3456,11 @@ teardown_clean_leftovers() {  # <task-id> <home> <state> <config>
   case "$rc" in
     0|3) ;;
     4) LEFTOVERS_KEEP_TMP=$1 ;;
-    *) echo "warning: the cleanup of what $1 left on this machine did not finish; teardown continues, and any queued part is retried at the next heartbeat" >&2 ;;
+    *)
+      # Its temporary folder may hold the only copy of some commits.
+      LEFTOVERS_KEEP_TMP=$1
+      echo "warning: the cleanup of what $1 left on this machine did not finish; teardown continues, its temporary folder stays, and any queued part is retried at the next heartbeat" >&2
+      ;;
   esac
 }
 
@@ -4091,7 +4095,8 @@ fm_backend_clear_transition "$BACKEND" "$STATE" "$T" || true
 # Remove the per-task temp root (/tmp/fm-<id>/, incl. its gotmp/) recorded by spawn.
 # Read before the state-file rm below; empty (pre-fix tasks without tasktmp=) is a no-op.
 # A container can leave files of another user there; they must not stop teardown.
-# A clone with commits on no remote stays: the cleanup line above names it.
+# It stays when it holds a clone with commits on no remote, which the cleanup line
+# above names, or when the cleanup could not look for one.
 [ -z "$TASK_TMP" ] || [ "$LEFTOVERS_KEEP_TMP" = "$ID" ] || rm -rf "$TASK_TMP" \
   || echo "warning: part of $TASK_TMP could not be removed; teardown continues" >&2
 # Retire only this Firstmate home's launch namespace. Its never-reused per-spawn

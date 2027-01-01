@@ -5769,6 +5769,48 @@ test_teardown_leaves_an_unpushed_clone_in_the_task_folder() {
   pass "teardown keeps and reports a clone with unpushed commits in the task's folder"
 }
 
+# The search for unpushed commits did not run: another cleanup holds the lock, or
+# the command itself fails.
+test_teardown_keeps_the_task_folder_it_could_not_search() {
+  local why case_dir rc holder own=/tmp/fm-task-x1
+  for why in busy broken; do
+    mkdir "$own" 2>/dev/null || fail "$why: $own is in use, run again later"
+    case_dir=$(make_case "unsearched-$why")
+    write_meta "$case_dir" no-mistakes ship
+    printf 'tasktmp=%s\n' "$own" >> "$case_dir/state/task-x1.meta"
+    git init -q "$own/clone"
+    git -C "$own/clone" remote add origin https://example.invalid/x.git
+    git -C "$own/clone" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m work
+    holder=
+    if [ "$why" = busy ]; then
+      mkdir -p "$case_dir/state/cleanup-retry"
+      python3 -c 'import fcntl, sys, time
+lock = open(sys.argv[1], "w"); fcntl.flock(lock, fcntl.LOCK_EX); open(sys.argv[2], "w"); time.sleep(120)' \
+        "$case_dir/state/cleanup-retry/.lock" "$case_dir/held" &
+      holder=$!
+      while [ ! -e "$case_dir/held" ]; do kill -0 "$holder" || fail "busy: the lock holder died"; sleep 0.1; done
+    else
+      : > "$case_dir/state/cleanup-retry"  # a file where the queue belongs
+    fi
+    FM_CLEANUP_LOCK_TIMEOUT=1 run_teardown "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr"; rc=$?
+    [ -z "$holder" ] || { kill "$holder"; wait "$holder" 2>/dev/null; }
+    expect_code 0 "$rc" "$why: teardown should complete: $(cat "$case_dir/stderr")"
+    assert_present "$own/clone/.git/HEAD" "$why: an unpushed clone was removed without a search"
+    assert_absent "$case_dir/state/task-x1.meta" "$why: the task record survived"
+    if [ "$why" = busy ]; then
+      FM_STATE_OVERRIDE="$case_dir/state" FM_CONFIG_OVERRIDE="$case_dir/config" FM_HOME="$case_dir" \
+        "$ROOT/bin/fm-task-cleanup.sh" retry > "$case_dir/retry"
+      assert_present "$own/clone/.git/HEAD" "busy: the retry removed the unpushed clone"
+      assert_grep "has commits that are on no remote" "$case_dir/retry" "busy: the retry does not report the clone"
+    else
+      assert_grep "its temporary folder stays" "$case_dir/stderr" "broken: no warning"
+    fi
+    rm -rf "$own"
+  done
+  pass "teardown leaves the task's folder when nothing could look for unpushed commits in it"
+}
+
+test_teardown_keeps_the_task_folder_it_could_not_search
 test_teardown_cleans_docker_leftovers_only_after_landing
 test_teardown_leaves_an_unpushed_clone_in_the_task_folder
 test_teardown_completes_while_docker_hangs

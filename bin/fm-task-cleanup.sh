@@ -21,8 +21,8 @@
 #       freed, what was kept and why, and what is still to retry. Exits 3 when
 #       something is to be retried, and 4 when the caller must also leave
 #       /tmp/fm-<id> alone: it holds a clone with commits on no remote, or could
-#       not be searched for one in time. --teleported removes nothing, because
-#       the task goes on in another home.
+#       not be searched for one, in time or because another cleanup was running.
+#       --teleported removes nothing, because the task goes on in another home.
 #   fm-task-cleanup.sh retry
 #       Repeats the unfinished cleanups in state/cleanup-retry/. bin/fm-watch.sh
 #       starts it at every heartbeat that finds one. After
@@ -50,7 +50,8 @@
 #     by id, never by label, so a published image carries no mark; an image, or a
 #     name, that was there before is recorded as used, not as made;
 #   - nameless volumes of a container removed without -v go to the manifest;
-#   - the unmarked containers, volumes, and networks that exist at launch, and
+#   - containers, volumes, and networks that exist at launch without this task's
+#     mark, including another task's and those of an earlier task with this id, and
 #     again before each call that creates, stops, or removes one, are written
 #     down as someone else's. A container run again under such a name gets no
 #     mark: it is a service the task updated, not one it made.
@@ -95,10 +96,12 @@
 #     remote; the rest of that folder goes.
 # The task's own running containers are stopped and removed.
 #
-# Limits: FM_CLEANUP_DOCKER_TIMEOUT (default 20) seconds for each docker call and
-# FM_CLEANUP_TOTAL_TIMEOUT (default 120) for one task. When Docker is absent,
-# stopped, or too slow, its client is killed and the Docker part waits for a retry; a task that never
-# created anything with Docker does not call it at all. A retry skips a task
+# Limits: FM_CLEANUP_LOCK_TIMEOUT (default 30) seconds to wait for another
+# cleanup of this home, FM_CLEANUP_DOCKER_TIMEOUT (default 20) for each docker
+# call, and FM_CLEANUP_TOTAL_TIMEOUT (default 120) for the Docker part of one
+# task; its folders get at least 60 more. When Docker is absent, stopped, or too
+# slow, its client is killed and the Docker part waits for a retry; a task that
+# never created anything with Docker does not call it at all. A retry skips a task
 # whose id is live again. A home whose sibling homes cannot be read removes only
 # the task's own temporary folder and retries the rest.
 #

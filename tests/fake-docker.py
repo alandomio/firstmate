@@ -95,6 +95,9 @@ elif kind == "rm":
             nameless = [m["Name"] for m in row["Mounts"]]
             db["volume"] = [v for v in db["volume"] if v["Name"] not in nameless or "com.docker.volume.anonymous" not in v["Labels"]]
     save()
+elif kind == "rename":
+    find("container", args[1])["Name"] = "/" + args[2]
+    save()
 elif kind == "stop":
     find("container", args[-1])["State"] = {"Running": False}
     save()

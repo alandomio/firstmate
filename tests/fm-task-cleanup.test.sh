@@ -485,6 +485,36 @@ PY
   pass "a service that was there before stays when the task updates or replaces it"
 }
 
+# The same update, when the service was made by another task or by an earlier
+# one with this id.
+test_service_made_by_another_task_stays() {
+  local out name home
+  new_case heirs
+  home=$(python3 -c 'import json, sys; print(json.loads(open(sys.argv[1]).readline())["home"])' "$FM_TASK_LEFTOVERS")
+  at_start "theirs = {'fm.task': 'earlier', 'fm.home': '$home'}
+box('kept', labels=dict(theirs, **{'fm.keep': '1'}), volumes=['kept-data'], State={'Running': True}); vol('kept-data', theirs)
+box('plain', labels=theirs); box('swapped', labels=theirs); box('same-id', labels={'fm.task': '$TASK', 'fm.home': '$home'})
+box('their-test-db', labels=theirs, State={'Running': True}, Config={'Image': 'mysql:8', 'Labels': theirs})"
+  for name in kept plain same-id; do
+    worker docker rm -f "$name" >/dev/null
+    worker docker run -d --restart on-failure --name "$name" "$name:2" >/dev/null
+  done
+  worker docker run -d --name swapped-new swapped:2 >/dev/null
+  worker docker rm -f swapped >/dev/null
+  worker docker rename swapped-new swapped
+  # Another task's ordinary database ends while this task runs its own.
+  worker docker run -d --name my-test-db mysql:8 >/dev/null
+  db 'drop("container", "their-test-db")'
+  out=$(clean) || fail "heirs: clean failed: $out"
+  for name in kept plain same-id swapped; do
+    assert_has container "$name" "heirs: $name was removed"
+    assert_contains "$out" "container $name (was there before the task made it again)" "heirs: $name is not reported"
+  done
+  assert_has volume kept-data "heirs: the earlier task's volume was removed"
+  assert_lacks container my-test-db "heirs: a database like another task's was taken for a service"
+  pass "a service made by another task, or an earlier one with this id, stays when a task updates it"
+}
+
 test_service_in_a_task_stack_stays() {
   local out project
   new_case stack
@@ -633,6 +663,7 @@ test_late_retry_spares_newer_objects
 test_late_retry_spares_changed_folders
 test_retry_ends
 test_recreated_service_is_not_the_tasks
+test_service_made_by_another_task_stays
 test_service_in_a_task_stack_stays
 test_hand_record_needs_proof
 test_hostile_names

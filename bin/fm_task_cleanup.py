@@ -1066,10 +1066,10 @@ def command_clean(options, task):
     queued = os.path.join(queue, "%s.%d.json" % (task, int(header["started"])))
     # Written before the first removal, so an interrupted cleanup is retried.
     write_json(queued, record)
-    with Locked(queue, 30) as held:
+    with Locked(queue, env_seconds("FM_CLEANUP_LOCK_TIMEOUT", 30)) as held:
         if not held:
             print("cleanup %s: nothing removed; another cleanup is running, to retry at the next heartbeat" % task)
-            return 3
+            return 4  # the task's folder was not searched either
         report, spared = settle(record, queued, options, closing=True)
     print(report.line())
     return 4 if spared else 3 if report.pending else 0
@@ -1305,19 +1305,29 @@ class Shim:
         """Write down what is there without this task's mark, before a change.
 
         A name someone else had stays theirs, even if the task makes it again.
+        Someone else includes another task, whose service may have to outlive
+        it, and an earlier task with this id.
         """
-        own = project_name(self.header["id"], self.header["home"])
+        mark = (self.header["id"], self.header["home"])
+        own = project_name(*mark)
         known = {(r.get("what"), r["value"], r.get("id")) for r in self.entries if r.get("kind") == "before"}
         for kind in kinds:
             for row in self.docker.all(kind):
                 labels = labels_of(row)
                 name = container_name(row) if kind == "container" else row["Name"]
-                same = identity(kind, row)[0]
-                if LABEL_TASK in labels or labels.get(COMPOSE_PROJECT) == own or ANONYMOUS in labels or (kind, name, same) in known:
+                same, made = identity(kind, row)
+                mine = (labels.get(LABEL_TASK), labels.get(LABEL_HOME)) == mark or labels.get(COMPOSE_PROJECT) == own
+                if mine and (parse_time(made) or 0) >= self.header["started"]:
+                    continue
+                if ANONYMOUS in labels or (kind, name, same) in known:
                     continue
                 more = {"start": True} if start else {}
                 if kind == "container":
-                    more.update(image=image_repository(row), mounts=container_mounts(row), running=is_running(row))
+                    more.update(mounts=container_mounts(row), running=is_running(row))
+                    # Tasks often run the same test database at the same time, so
+                    # an image alone says nothing about another task's container.
+                    if LABEL_TASK not in labels or labels.get(LABEL_KEEP):
+                        more["image"] = image_repository(row)
                 self.note("before", name, what=kind, id=same, **more)
 
     def plan(self):
