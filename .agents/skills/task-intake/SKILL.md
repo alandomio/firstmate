@@ -26,7 +26,7 @@ Do not build wrappers, control planes, policy layers, custom verifiers, or autom
 
 ## Classify the deliverable
 
-Before commissioning an investigation, consult existing reports and established evidence.
+Before commissioning an investigation, asking the captain how the code should behave, or writing a brief, consult existing reports and run the recall order in `knowledge-routing` ("The org store").
 
 - **Ship** is the default and produces a project change through the selected delivery mode; once implementation is authorized, dispatch a ship and keep any remaining bounded research inside it unless unresolved uncertainty could materially change whether or what to build.
 - **Scout** produces knowledge in `data/<id>/report.md`, never a PR, and is appropriate for investigation, diagnosis, planning, reproduction, or audit work when the captain explicitly requests a separate knowledge or design deliverable, unresolved uncertainty could materially change whether or what to build, or the standing direct-PR review in `ship-landing` applies.

@@ -37,6 +37,11 @@ Private evidence reports may retain exact identifiers, paths, status lines, vali
 The final-message rule is a visibility recap: it may list all outstanding decisions and their URLs, but it does not override, replace, or combine any separate per-decision ask messages required by a harness's no-batching rule.
 Protocol regression example: reporting a completed fix and its recorded PR URL mid-turn, then using tools and ending with only `Awaiting your merge call.`, is incomplete; the final message must name the completed fix, include that same full PR URL, and ask whether to merge.
 
+## Questions and defects
+
+Before asking the captain about a behaviour of the code, or reporting it as a defect, run the recall order in `knowledge-routing` ("The org store") and say in the message what it found.
+Receipt: on 2027-01-02 firstmate asked whether a customer feature had been agreed; this fleet had built it from a ticket, and that ticket was the first search result.
+
 ## Deadlines
 
 When the turn's context carries `BLOCCA SCADENZA hh:mm` lines, the reply opens with them, unchanged, until the captain answers; never decide in the captain's place.

@@ -1,6 +1,6 @@
 ---
 name: knowledge-routing
-description: Agent-only map of where each kind of durable knowledge belongs. Load before routing a worker's `note: CANDIDATE` line, before writing a fact into any knowledge store or captain-preference file, and when firstmate works around an error or trap.
+description: Agent-only map of where each kind of durable knowledge belongs and how to search and write the org store. Load before searching the org store, before routing a worker's `note: CANDIDATE` line, before writing a fact into any knowledge store or captain-preference file, before asking the captain about a behaviour of the code or reporting it as a defect, and when firstmate works around an error or trap.
 user-invocable: false
 metadata:
   internal: true
@@ -8,7 +8,7 @@ metadata:
 
 # Knowledge routing
 
-This skill is the single owner of knowledge destinations.
+This skill is the single owner of knowledge destinations, of how to search the org store, and of the form of a card written to it.
 `AGENTS.md` section 6 keeps the always-loaded boundaries: firstmate never writes a project's `AGENTS.md`, crewmates only correct it, and crewmates never write a shared knowledge store themselves.
 
 ## Destinations
@@ -23,6 +23,58 @@ Route durable knowledge to its most specific owner:
 - Task-scoped notes belong with the backlog item, and investigation findings belong in the scout report.
 - Knowledge useful to almost every contributor to one project belongs in that project's committed `AGENTS.md`, which only deliberate human edits extend.
 - Knowledge general to every firstmate user belongs in this repo's shared tracked surface, which a user/operator home can only reach through an authorized contribution - otherwise it stays in `data/learnings.md` or a local draft for the captain.
+
+## The org store
+
+The org store is the shared store `bin/fm-knowledge-store.sh read` names; the verbs for its `backend` are in the [`retrospective` reference](../retrospective/reference.md) "Org knowledge store".
+
+### Recall order
+
+Before asking the captain about a behaviour of the code, or reporting it as a defect, look for the decision behind it in this order and stop at the first that answers:
+
+1. The org store.
+2. `git log --all -S'<string from that code>'` in the project, then the message of the commit it finds.
+3. The ticket that commit or card names.
+
+Silence in the store is not proof that nobody decided: recent and open tickets are often not in it yet, so go on to steps 2 and 3.
+
+### Searching
+
+- Ask one short question in the words of the domain, and add the tenant or product name and the ticket key when you know them.
+- Before concluding "nothing", search a second time with two to five bare keywords plus the same names.
+- A ticket key alone is not a query; open the ticket's card by its slug, or search its subject.
+- Leave out the story of the case: a long description finds less than a short question.
+- Ask for 10 results, because right cards also land in places 6 to 10.
+- Results show only the start of a card, so open the full card by slug before relying on it or citing it.
+- When two cards disagree, follow the newer decision, by the date of the fact and not by rank.
+
+Measured on 2027-01-02 on a `rag` store, in Italian, with 18 questions whose card was known to exist; the count is how often that card was in the first five results:
+
+| Wording | First five |
+|---|---|
+| keywords plus names | 16 of 18 |
+| question plus names | 14 of 18 |
+| question alone, keywords alone, or the question in English | 12 of 18 each |
+| long description of the case | 10 of 18 |
+| ticket key alone | 2 of 7 |
+| question plus names, then keywords plus names | 17 of 18 |
+
+### Writing a card
+
+Search for an existing card first, with both wordings above.
+When one covers the fact, update it by slug instead of adding a second; when the fact reverses an older decision, follow the declared tier's correction rule so that one current version remains.
+
+One card holds one fact:
+
+- The title is the question a later reader would ask, in their words, with the tenant or product name.
+- The first sentence is the answer.
+- Then the date of the fact, the ticket, and the source (commit, report, or the captain's words), and what was measured as against inferred.
+
+A session that taught five facts writes five cards, never one digest of the session.
+
+Keep out secrets, personal data, descriptions of security weaknesses, and ephemeral state.
+A fact that cannot be told without one of these stays out of the org store.
+A write counts only with the identifier it returned; without one, report it as pending.
 
 ## Worker candidates
 

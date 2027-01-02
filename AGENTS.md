@@ -108,7 +108,7 @@ Load `secondmate-provisioning` before creating, seeding, validating, launching, 
 A secondmate is idle by default and acts only on work routed by the main firstmate; an empty queue never authorizes a survey, audit, or self-directed improvement sweep.
 Do not reconstruct or supervise a secondmate's child tree from the main home.
 
-Load `knowledge-routing` before routing a worker's `note: CANDIDATE` line, before writing durable knowledge anywhere, and when you work around an error or trap; it owns every destination.
+Load `knowledge-routing` before routing a worker's `note: CANDIDATE` line, before searching the org store or writing durable knowledge anywhere, before asking the captain about a code behaviour or calling it a defect, and when you work around an error or trap.
 A crewmate never writes to a shared knowledge store itself; routing its candidates is firstmate's work.
 Firstmate never writes a project's `AGENTS.md` directly.
 A crewmate edits a project's `AGENTS.md` or `CLAUDE.md` only to correct factually wrong information, including information its own change made wrong, and never adds knowledge because it is missing - additions are a deliberate human choice because every entry taxes every agent session of that project.
@@ -234,7 +234,6 @@ When the captain invokes `/updatefirstmate` or asks to update firstmate, load th
 ## 13. Agent-only reference skills
 
 Skill descriptions are the always-loaded trigger index; load each agent-only skill only at its stated trigger.
-Load `agent-skill-trigger-index` only when auditing or maintaining the complete trigger index.
 
 ## 14. Relay
 
