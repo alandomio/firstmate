@@ -74,8 +74,10 @@ in_home() {  # <command...>: run one real script against the case home
     PATH="$FAKEBIN:$PATH" "$@"
 }
 
-# Spawn, write status lines, poll once, land locally, clean up.
-run_lifecycle() {
+# Spawn, write status lines, poll once, land locally (<merges> times, default
+# once), clean up.
+run_lifecycle() {  # [<merges>]
+  local merge
   local out
   out=$(in_home "$ROOT/bin/fm-spawn.sh" "$TASK" "$PROJ_DIR" --mode local-only --yolo off 2>&1) \
     || fail "spawn failed: $out"
@@ -94,7 +96,9 @@ run_lifecycle() {
   git -C "$WT_DIR" add landed.txt
   git -C "$WT_DIR" -c user.name='Firstmate Tests' -c user.email='tests@example.invalid' \
     commit -qm 'landed'
-  out=$(in_home "$ROOT/bin/fm-merge-local.sh" "$TASK" 2>&1) || fail "local merge failed: $out"
+  for merge in $(seq 1 "${1:-1}"); do
+    out=$(in_home "$ROOT/bin/fm-merge-local.sh" "$TASK" 2>&1) || fail "local merge $merge failed: $out"
+  done
   out=$(in_home "$ROOT/bin/fm-teardown.sh" "$TASK" 2>&1) || fail "teardown failed: $out"
 }
 
@@ -110,7 +114,9 @@ test_flag_on_records_the_task_lifecycle() {
   jq -e -s 'all(.[]; .v == 1 and (.ts | type) == "number" and (.task | type) == "string")' \
     "$HOME_DIR/state/fleet-ledger.jsonl" >/dev/null \
     || fail "every record must carry v, ts, event, and task: $(cat "$HOME_DIR/state/fleet-ledger.jsonl")"
-  rows=$(ledger_rows '[.event, .task] + (del(.v, .ts, .event, .task) | to_entries | map(.value))')
+  # The close-time summary row (tests/fm-fleet-metrics.test.sh owns its members)
+  # is asserted here only by name and position.
+  rows=$(ledger_rows 'if .event == "task.summary" then [.event, .task] else [.event, .task] + (del(.v, .ts, .event, .task) | to_entries | map(.value)) end')
   assert_equals "$(cat <<EOF
 ["task.dispatched","$TASK","ship","sample","claude",null]
 ["task.status","$TASK","working",null," setup done"]
@@ -119,13 +125,132 @@ test_flag_on_records_the_task_lifecycle() {
 ["task.status","$TASK",null,null,"partial line without its newline finished"]
 ["task.status","$TASK","done",null," ready in branch"]
 ["task.merged","$TASK","local"]
+["task.summary","$TASK"]
 ["task.cleaned_up","$TASK"]
 EOF
 )" "$rows" "ledger rows"
   assert_not_contains "$LEDGER_AFTER_POLL" "partial line" "the poll recorded a line before its newline arrived"
   assert_contains "$LEDGER_AFTER_POLL" '"state":"needs-decision"' "the watcher poll did not record the status lines"
   assert_absent "$HOME_DIR/state/.$TASK.fleet-ledger-offset" "cleanup left the task's ledger offset behind"
+  # The terminal line "done: ready in branch" carries no time tag: its outcome
+  # counts, while the work time is unknown.
+  assert_equals '["done",null]' \
+    "$(ledger_rows 'select(.event == "task.summary") | [.outcome, .work_s]')" "untimed terminal outcome"
   pass "flag on: dispatch, polled status lines, the local merge after its task's pending lines, and cleanup are recorded in order"
+}
+
+test_repeat_local_landing_keeps_the_landed_range() {
+  make_case on-remerge on
+  run_lifecycle 2
+  # The task's one commit adds landed.txt; the second landing is a no-op.
+  assert_equals '[1,1,0]' "$(ledger_rows 'select(.event == "task.summary") | [.lines.files, .lines.added, .lines.deleted]')" \
+    "a repeat landing keeps the first landing's range"
+  pass "a repeated local landing does not erase the recorded range"
+}
+
+test_failed_local_landing_records_no_range() {
+  local out
+  make_case on-failed-merge on
+  out=$(in_home "$ROOT/bin/fm-spawn.sh" "$TASK" "$PROJ_DIR" --mode local-only --yolo off 2>&1) || fail "spawn failed: $out"
+  printf 'x\n' > "$WT_DIR/x.txt"
+  git -C "$WT_DIR" add x.txt
+  git -C "$WT_DIR" -c user.name=t -c user.email=t@example.invalid commit -qm x
+  printf 'done: ready in branch\n' >> "$HOME_DIR/state/$TASK.status"
+  : > "$PROJ_DIR/.git/index.lock"
+  out=$(in_home "$ROOT/bin/fm-merge-local.sh" "$TASK" 2>&1) && fail "the locked project must fail the merge"
+  assert_contains "$out" "index.lock" "the merge itself failed"
+  assert_no_grep 'metrics_range=' "$HOME_DIR/state/$TASK.meta" "a landing that failed recorded its range"
+  pass "a failed local landing records no landed range"
+}
+
+test_local_landing_keeps_cleanup_out_until_its_range_is_saved() {
+  local out landed
+  make_case on-merge-race on
+  out=$(in_home "$ROOT/bin/fm-spawn.sh" "$TASK" "$PROJ_DIR" --mode local-only --yolo off 2>&1) || fail "spawn failed: $out"
+  printf 'x\n' > "$WT_DIR/x.txt"
+  git -C "$WT_DIR" add x.txt
+  git -C "$WT_DIR" -c user.name=t -c user.email=t@example.invalid commit -qm x
+  landed=$(git -C "$WT_DIR" rev-parse HEAD)
+  printf 'done: ready in branch\n' >> "$HOME_DIR/state/$TASK.status"
+  (
+    export FM_HOME="$HOME_DIR" FM_STATE_OVERRIDE="$HOME_DIR/state"
+    # shellcheck source=bin/fm-wake-lib.sh
+    . "$ROOT/bin/fm-wake-lib.sh"
+    meta_lock=$(fm_meta_lock_path "$HOME_DIR/state/$TASK.meta")
+    fm_lock_acquire_wait "$meta_lock"
+    in_home "$ROOT/bin/fm-merge-local.sh" "$TASK" > "$HOME_DIR/merge.out" 2>&1 &
+    merge=$!
+    for _ in $(seq 1 200); do
+      [ "$(git -C "$PROJ_DIR" rev-parse HEAD)" != "$landed" ] || break
+      sleep 0.05
+    done
+    [ "$(git -C "$PROJ_DIR" rev-parse HEAD)" = "$landed" ] || { fm_lock_release "$meta_lock"; wait "$merge"; fail "the merge did not land: $(cat "$HOME_DIR/merge.out")"; }
+    # The landing now waits to save its range; cleanup must stay refused until it has.
+    sleep 1
+    out=$(in_home timeout 20 "$ROOT/bin/fm-teardown.sh" "$TASK" 2>&1)
+    fm_lock_release "$meta_lock"
+    wait "$merge" || fail "local merge failed: $(cat "$HOME_DIR/merge.out")"
+    assert_contains "$out" "another lifecycle action is already running" "cleanup must be refused until the landing saved its range"
+  ) || exit 1
+  out=$(in_home "$ROOT/bin/fm-teardown.sh" "$TASK" 2>&1) || fail "teardown failed: $out"
+  assert_equals 1 "$(ledger_rows 'select(.event == "task.summary") | .lines.files')" "the landed range is measured"
+  assert_absent "$HOME_DIR/state/$TASK.meta" "the landing recreated retired metadata"
+  pass "cleanup cannot run between a local landing and its saved range"
+}
+
+test_discarded_ship_is_measured_before_its_worktree_is_reset() {
+  local out pid commit=(-c user.name=t -c user.email=t@example.invalid commit -qm)
+  make_case on-discarded on
+  out=$(in_home "$ROOT/bin/fm-spawn.sh" "$TASK" "$PROJ_DIR" --mode local-only --yolo off \
+    --complexity M:API 2>&1) || fail "spawn failed: $out"
+  mkdir "$WT_DIR/api"
+  seq 1 80 > "$WT_DIR/api/own.txt"
+  git -C "$WT_DIR" add api
+  git -C "$WT_DIR" "${commit[@]}" own
+  # Another task's change landed in the project meanwhile.
+  printf 'other\n' > "$PROJ_DIR/other.txt"
+  git -C "$PROJ_DIR" add other.txt
+  git -C "$PROJ_DIR" "${commit[@]}" other
+  printf 'failed: abandoned\n' >> "$HOME_DIR/state/$TASK.status"
+  # Like the pane's treehouse shell, this process checks the worktree out to the
+  # default branch when teardown ends it.
+  (
+    cd "$WT_DIR" || exit 1
+    exec bash -c 'trap "git checkout -q --detach main && : > \"$1\"; exit 0" TERM; : > "$2"; while :; do sleep 0.1; done' \
+      _ "$HOME_DIR/reset-done" "$HOME_DIR/pane-ready"
+  ) > /dev/null 2>&1 &
+  pid=$!
+  for _ in $(seq 1 100); do [ ! -e "$HOME_DIR/pane-ready" ] || break; sleep 0.05; done
+  out=$(in_home "$ROOT/bin/fm-teardown.sh" "$TASK" --force 2>&1) \
+    || { kill -KILL "$pid" 2>/dev/null; fail "teardown failed: $out"; }
+  kill -KILL "$pid" 2>/dev/null
+  wait "$pid" 2>/dev/null
+  assert_present "$HOME_DIR/reset-done" "cleanup did not reset the worktree, so this case proves nothing: $out"
+  # 80 added lines are class M, as estimated.
+  assert_equals '[1,80,0,["api"],"M",0]' \
+    "$(ledger_rows 'select(.event == "task.summary") | [.lines.files, .lines.added, .lines.deleted, .lines.areas, .complexity.actual, .complexity.error]')" \
+    "the discarded task's own change"
+  pass "a force-closed ship is measured at its own head although cleanup resets its worktree"
+}
+
+test_new_pr_head_drops_the_stale_range() {
+  local out pr_url=https://github.com/acme/sample/pull/11 head=1111111111111111111111111111111111111111 base
+  make_case on-stale-range on
+  # The forge names a head this copy has never fetched.
+  printf '#!/usr/bin/env bash\ncase "$*" in *headRefOid*) echo %s ;; *) exit 1 ;; esac\n' "$head" > "$FAKEBIN/gh"
+  chmod +x "$FAKEBIN/gh"
+  out=$(in_home "$ROOT/bin/fm-spawn.sh" "$TASK" "$PROJ_DIR" --mode no-mistakes --yolo off 2>&1) || fail "spawn failed: $out"
+  base=$(git -C "$WT_DIR" rev-parse HEAD)
+  printf 'x\n' > "$WT_DIR/x.txt"
+  git -C "$WT_DIR" add x.txt
+  git -C "$WT_DIR" -c user.name=t -c user.email=t@example.invalid commit -qm x
+  printf 'metrics_range=%s %s\n' "$base" "$(git -C "$WT_DIR" rev-parse HEAD)" >> "$HOME_DIR/state/$TASK.meta"
+  printf 'done: PR %s checks green\n' "$pr_url" >> "$HOME_DIR/state/$TASK.status"
+  out=$(in_home "$ROOT/bin/fm-pr-check.sh" "$TASK" "$pr_url" 2>&1) || fail "PR registration failed: $out"
+  assert_grep "pr_head=$head" "$HOME_DIR/state/$TASK.meta" "the new head was not recorded"
+  in_home "$ROOT/bin/fm-fleet-metrics.sh" record "$TASK" || fail "record failed"
+  assert_equals null "$(ledger_rows 'select(.event == "task.summary") | .lines')" "lines of a head this copy cannot read are unknown, not the old head's"
+  pass "registering a new PR head drops the range of the old one"
 }
 
 test_flag_on_records_a_pr_merge_once() {
@@ -288,6 +413,11 @@ test_flag_off_writes_nothing() {
 }
 
 test_flag_on_records_the_task_lifecycle
+test_repeat_local_landing_keeps_the_landed_range
+test_failed_local_landing_records_no_range
+test_local_landing_keeps_cleanup_out_until_its_range_is_saved
+test_discarded_ship_is_measured_before_its_worktree_is_reset
+test_new_pr_head_drops_the_stale_range
 test_flag_on_records_a_pr_merge_once
 test_flag_on_records_a_pr_registration
 test_worker_status_line_is_recorded_when_written
