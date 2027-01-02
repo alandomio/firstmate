@@ -78,7 +78,7 @@ Which store that is comes from `bin/fm-knowledge-store.sh read` (`SKILL.md`, "Re
   A closed ticket's card has the slug `jira-<key in lowercase>-p01`.
 - New card: `ingest_document(chunk_text, metadata_json, user_roles)`.
   `metadata_json` is a JSON string that needs `author`, `document_date`, `document_type` (`guida`, `policy`, `info` or `ticket`), `rbac_roles` (a non-empty list) and `confidence_score`.
-  `user_roles` must include every role in `rbac_roles`; take both from the home's `Memory layering` section.
+  `user_roles` must include every role in `rbac_roles`; take both from the home's `Memory layering` section, and when it declares no roles the card is pending, because the writer never chooses who can read it.
   Add a descriptive `slug` too, after checking with `get_document_by_slug` that it is free: a card without one, or sharing one, cannot be updated by slug.
 - Existing card: `update_document_by_slug(slug, chunk_text, metadata_json, user_roles)`.
   `chunk_text` replaces the whole text, so read the full card first and send it back complete; metadata fields are merged.

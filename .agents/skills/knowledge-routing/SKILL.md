@@ -62,7 +62,12 @@ Measured on 2027-01-02 on a `rag` store, in Italian, with 18 questions whose car
 ### Writing a card
 
 Search for an existing card first, with both wordings above.
-When one covers the fact, update it by slug instead of adding a second; when the fact reverses an older decision, follow the declared tier's correction rule so that one current version remains.
+When one already says it, cite it; when one covers the subject but is incomplete or wrong, update it by slug instead of adding a second.
+A card generated from a source (a ticket, wiki page, guide or meeting) is never edited by slug, because the next generation may overwrite the edit: correct the source, or write a separate card that names it.
+When the fact reverses an older decision, follow the declared tier's correction rule so that one current version remains.
+
+An unattended run writes to a store that other people read only when the home's `Memory layering` section explicitly allows unattended writes; otherwise its cards are pending.
+When that section does not say who reads the store, assume other people do.
 
 One card holds one fact:
 

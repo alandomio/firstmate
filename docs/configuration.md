@@ -821,7 +821,8 @@ Each declared tier states, in plain prose or a table:
 - its destination, named precisely enough for an agent to reach it, such as a connector's tool-name prefix;
 - the knowledge classes it is authoritative for, such as decisions and corrections, or people and references;
 - its correction rule, such as append-only supersession instead of edit or delete;
-- any capture etiquette, such as capture first and report what was captured.
+- any capture etiquette, such as capture first and report what was captured;
+- for a shared store, the roles new cards get, who reads it, and whether unattended runs may write to it.
 
 For example, one home declares a Palimpsest MCP store authoritative for reasoning continuity (decisions, hypotheses, corrections), an OpenBrain MCP store authoritative for retrievable facts (people, projects, references), and its own `data/` as a disposable per-machine cache; those stores are that home's choice, not a template default.
 

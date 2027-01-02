@@ -25,8 +25,7 @@ With no human reachable, and only then:
 - Skip the Step 2 substantive questions and say in the report that they were not asked. Do not invent the answers you would have got.
 - The **auto-detector alone** chooses full vs short. A missing answer never counts as "routine".
 - `CLAUDE.md` / `AGENTS.md` edits, ADRs and `feedback`/`user` memory files are **not written**. Draft each one verbatim into section 4 as pending, with the approver named. An absent human is a withheld answer, never an implied yes.
-- Ungated writes still happen: the report, org-store cards, agentmemory lessons and memories, and `project` / `reference` memory creations.
-- A ship or scout worker never writes the org store: it raises each fact as a `note: CANDIDATE` status line instead, and firstmate writes the card.
+- Ungated writes still happen: the report, org-store cards where `knowledge-routing` allows unattended writes, agentmemory lessons and memories, and `project` / `reference` memory creations.
 - Never open a review surface, post to a channel, or message anyone to obtain the approval. Leave it pending and let the invoking session carry it to its human.
 
 If you cannot tell which case you are in, assume the second.
@@ -62,7 +61,7 @@ Query what is already known first, so learnings *reinforce* rather than duplicat
 - `memory_recall(query, format: 'compact')` — past session observations on the same files/concepts.
 - `memory_lesson_recall(query, minConfidence: 0.1)` — lessons already learned. A hit means **re-save the identical content** (duplicates auto-strengthen confidence) rather than writing a near-duplicate variant.
 - `memory_patterns(project)` — recurring cross-session patterns; this is what turns "it happened" into "it keeps happening".
-- The org store's recall verb for its `backend` (`reference.md`). Company conventions here supersede in-repo docs, so a hit often means "follow the existing convention", not "add a new `CLAUDE.md` rule". A hit that already covers a learning means cite it instead of re-recording it.
+- The org store's recall verb for its `backend` (`reference.md`). Company conventions here supersede in-repo docs, so a hit often means "follow the existing convention", not "add a new `CLAUDE.md` rule". A hit that already covers a learning means cite it, correcting it only when this session proved it incomplete or wrong, and never add a second card.
 - **The most recent prior report** for the target repo (path in Step 6) — the newest dated report only. If there is none, say "no prior report". Carry forward its unchecked Next Steps and its pending `CLAUDE.md`/feedback drafts that are still unwritten.
 
 Record whether recall changed anything; the kill criterion below measures it.
@@ -136,6 +135,7 @@ Classification, no-ops audit and information-access ideas adapted from Matt Poco
 | org store | every session, worker and machine | a durable fact about a project, a customer, a procedure or a machine |
 
 Write the org-store cards on both the full and the short path, after the agentmemory save, without waiting for a confidence threshold or for the captain.
+A ship or scout worker never writes the org store: it raises each fact as a `note: CANDIDATE` status line instead, and firstmate writes the card.
 The `knowledge-routing` skill ("The org store") owns the search before writing, the form of a card and what stays out; `reference.md` has the verbs.
 Every durable fact in section 4 ends as a card written, a card updated, or a card pending with its reason.
 
@@ -251,7 +251,7 @@ In chat: the report path, Axis A artifacts changed, Axis B writes with identifie
 
 **Cold starts are excluded:** a run where the store held nothing relevant is recorded `n/a` and does not consume one of the ten.
 
-**If it fails that bar, Axis B is overhead.** Strip this skill to one lesson write plus the report, and leave the routing in `reference.md` only.
+**If it fails that bar, Axis B is overhead.** Strip this skill to one lesson write, the org-store cards and the report, and leave the routing in `reference.md` only.
 
 **The graded party does not keep the scoreboard.** Append each run to `reports/KILL-CRITERION.md`, one row, never rewriting an earlier one, and **quote the actual recall output** that did or did not change the run — a verdict with no quoted evidence is a claim, not a verdict. The agent records evidence and a provisional read; **the verdict belongs to the human.**
 
