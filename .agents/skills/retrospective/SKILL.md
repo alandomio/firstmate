@@ -83,11 +83,13 @@ Record whether recall changed anything; the kill criterion below measures it.
 
 ## Step 3b — Repetition audit: what did this session pay for twice?
 
-Steps 1–3 ask *what went wrong*; this asks *what was needlessly expensive?* Scan the transcript for **shape repetition**, not topic repetition, and **count it, do not estimate**:
+Steps 1–3 ask *what went wrong*; this asks *what was needlessly expensive?* Look for **shape repetition**, not topic repetition.
+**Count, never estimate**: read the output of a repetition counter this home declares first; with none, count from the transcript.
 
 - The same command or API sequence run **3+ times** with only an argument changing.
 - A multi-step derivation repeated to answer the *same kind* of question.
 - Output read by hand where the interpretation followed a fixed rule, or a fact re-derived that a command could print.
+- A wait for something to change, or an action repeated on a rhythm.
 
 Promote a repetition to a script only when all three hold, because a wrong script is trusted and so worse than a slow manual check:
 
@@ -95,11 +97,27 @@ Promote a repetition to a script only when all three hold, because a wrong scrip
 2. **Mechanically decidable** — a fixed rule with no judgment in it. *Never script judgment.*
 3. **A wrong answer would be visible**, not silent; otherwise the script must encode the check that catches it.
 
-The payoff is usually correctness, not tokens: hand repetition varies, and the variance is where errors live. Receipt (2026-09-03): hand-rolled `glab api … | jq` reported four merge requests green that were not, because `head_pipeline` is often a merge-result run, not the real head. A small `mrstat` script replaced it and always reports whether a run existed against the real head.
+The payoff is usually correctness: hand repetition varies, and the variance is where errors live.
+Receipt (2026-09-03): hand-rolled `glab api … | jq` reported four merge requests green that were not, because `head_pipeline` is often a merge-result run, not the real head. A small `mrstat` script replaced it and always reports whether a run existed against the real head.
+
+### Loop candidates
+
+A wait or a rhythm that meets bar 1 is a loop candidate: a script somebody must remember to run does not close it.
+First check that the loop does not exist already: list the home's registered checks and promises (in a firstmate home, `state/*.check.sh` and `bin/fm-promise.sh list --open`).
+Then classify it:
+
+- **(a) Deterministic loop**: a script can read the source and a fixed rule decides.
+- **(b) Small-model wake**: the loop only wakes a small model, because the source needs the model's tools or a short reading.
+- **(c) Not a loop**: it needs judgement; say why.
+
+Propose each (a) and (b) to the human in the closing message: times done, what the loop reads and how often, what it does alone, what stays with the human or the main session, the access it needs, and how its silence is noticed.
+With no human reachable, leave the proposal pending in the report.
+**Never build a loop that writes outside the machine, or needs new access, without the human's yes.**
+A read-only loop that only informs may be built in the run.
 
 ### Route it
 
-A promoted repetition is an **Axis A** artifact in Step 4: an executable on `PATH` (cross-project), a repo script (layout-dependent), or a `.claude/skills/` procedure where the repetition is a *sequence of judgments*. Record each **rejected** candidate and why in one line, so the next session does not re-propose it.
+A promoted repetition outside a loop is an **Axis A** artifact in Step 4: an executable on `PATH` (cross-project), a repo script (layout-dependent), or a `.claude/skills/` procedure where the repetition is a *sequence of judgments*. Record each **rejected** candidate, script or loop, with its reason in one line, where the counter reads it when there is one, so it is not proposed again.
 
 ## Step 4 — Route each learning
 
@@ -184,7 +202,7 @@ Use the template below.
 
 ## Step 7 — Close the loop
 
-In chat: the report path, Axis A artifacts changed, Axis B writes with identifiers, drafts still pending and who must approve them, and the Next Steps.
+In chat: the report path, Axis A artifacts changed, Axis B writes with identifiers, drafts still pending and who must approve them, loop proposals (Step 3b), and the Next Steps.
 
 ## Report template
 
@@ -221,11 +239,14 @@ In chat: the report path, Axis A artifacts changed, Axis B writes with identifie
 
 **Axis B** — Harness auto-memory: [files + shown-first confirmations, or none] · agentmemory: [ids with confidence] · Pending drafts: [verbatim, approver named, or none] · Org store: [slug and returned id of each card written or updated, or none] · Pending cards: [verbatim with the reason, or none]
 
+**Loop candidates**: [each with its class (a/b/c), count, and built / proposed / rejected + why, or none]
+
 ## 5. Recall Effectiveness (kill-criterion ledger)
 - **Did Step 1 change the output?** [yes — how | no]
 
 ## 6. Next Steps
 - [ ] Specific, concrete, unblocked actions
+- [ ] Loop proposals still waiting for a yes, each with its Step 3b fields
 ````
 
 ## Guardrails
