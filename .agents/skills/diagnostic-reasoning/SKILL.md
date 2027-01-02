@@ -31,6 +31,8 @@ Separate these three facts explicitly:
 Do not collapse those facts into one label.
 A masking condition may explain why a fault appears only sometimes without being the initiating cause, and the visible symptom may be several layers downstream from both.
 
+Before calling the behavior a defect, run the recall order in `knowledge-routing` ("The org store"): it may have been requested and built on purpose.
+
 ## Test the causal explanation
 
 Inspect the failing path and a proven path where the intended behavior is known to work.

@@ -1,6 +1,6 @@
 ---
 name: retrospective
-description: Analyzes the active session for failure receipts, captain corrections, repeated work and shared-instruction gaps, turns them into agentmemory lessons, feedback memory, scripts and CLAUDE.md proposals, and writes a dated retrospective report. Invoke when the user asks for a retrospective, when a session that produced a captain correction or a failure receipt is ending, or when a supervising agent needs to close out its own session's learnings.
+description: Analyzes the active session for failure receipts, captain corrections, repeated work and shared-instruction gaps, turns them into agentmemory lessons, one-fact org-store cards, feedback memory, scripts and CLAUDE.md proposals, and writes a dated retrospective report. Invoke when the user asks for a retrospective, when a session that produced a captain correction or a failure receipt is ending, or when a supervising agent needs to close out its own session's learnings.
 user-invocable: true
 metadata:
   internal: true
@@ -10,7 +10,7 @@ metadata:
 
 Extracts what this session learned that nothing else captures, routes each learning to the substrate whose reach matches it, and writes a dated report, so no session re-derives what an earlier one learned ("NPC Mode").
 
-Durable knowledge reaches the org store through the daily memory-board pass, so this skill never drafts, batches or writes org-store items; it only notes in its report any knowledge it saw that the board should pick up.
+Each durable fact about a project, a customer, a procedure or a machine goes to the org store in the same run, as its own card; agentmemory keeps the diary entry.
 Run the steps in order. Step 0 decides how many of them apply.
 
 ## Who invoked this, and what that changes
@@ -25,7 +25,7 @@ With no human reachable, and only then:
 - Skip the Step 2 substantive questions and say in the report that they were not asked. Do not invent the answers you would have got.
 - The **auto-detector alone** chooses full vs short. A missing answer never counts as "routine".
 - `CLAUDE.md` / `AGENTS.md` edits, ADRs and `feedback`/`user` memory files are **not written**. Draft each one verbatim into section 4 as pending, with the approver named. An absent human is a withheld answer, never an implied yes.
-- Ungated writes still happen: the report, agentmemory lessons and memories, and `project` / `reference` memory creations.
+- Ungated writes still happen: the report, org-store cards where `knowledge-routing` allows unattended writes, agentmemory lessons and memories, and `project` / `reference` memory creations.
 - Never open a review surface, post to a channel, or message anyone to obtain the approval. Leave it pending and let the invoking session carry it to its human.
 
 If you cannot tell which case you are in, assume the second.
@@ -39,7 +39,7 @@ Run the free part of Step 2 FIRST — `git status --short`, `git diff --stat`, `
 - **A human is present**: take the **full** path if ANY of these is observably true: a captain correction or failure receipt exists (a command that errored, an assumption corrected); a decision was made that a future session would need explained; the diff touches >=3 files, or the branch carries >=1 commit.
 - **No human reachable** (the compaction hook and every other unattended run): take the **full** path only if the session shows at least one **captain correction** or one **failure receipt**.
 
-Otherwise take the **short** path: Step 1 recall, one `memory_lesson_save`, a **short dated report** (sections 1, 4 and 5 only; section 4 records the lesson id and carries forward the prior report's pending drafts), and a short chat summary. No `CLAUDE.md` proposal, no ADR.
+Otherwise take the **short** path: Step 1 recall, one `memory_lesson_save`, the org-store cards of Step 4, a **short dated report** (sections 1, 4 and 5 only; section 4 records the lesson id and the card identifiers, and carries forward the prior report's pending drafts), and a short chat summary. No `CLAUDE.md` proposal, no ADR.
 
 **Flags override the detector**: `/retrospective --full` or `/retrospective --quick` (the short path).
 
@@ -47,11 +47,11 @@ Otherwise take the **short** path: Step 1 recall, one `memory_lesson_save`, a **
 
 ## Resolve the org store first
 
-The org store is whichever knowledge store this home is configured with, because the same skill runs on machines with different MCP servers installed; this skill only recalls from it.
+The org store is whichever knowledge store this home is configured with, because the same skill runs on machines with different MCP servers installed.
 Before Step 1, run `bin/fm-knowledge-store.sh read` from the Firstmate code root (three directories above this skill, the directory that contains `.agents/`), with `FM_HOME` as the session has it.
 It prints `name=`, `backend=` and `search=`; that script and `docs/configuration.md` "Knowledge store naming" own the setting, its default, and the refusals.
-Everywhere below, "the org store" means the store it names: call it by `name` in chat and in the report, and take its recall verbs from `reference.md` for that `backend`; for `backend=other`, recall through the `search=` instructions.
-If the command is missing or refuses, the org store is unreachable - skip its recall, say so in the report and quote the refusal.
+Everywhere below, "the org store" means the store it names: call it by `name` in chat and in the report, and take its verbs from `reference.md` for that `backend`.
+If the command is missing or refuses, the org store is unreachable - skip its recall, list its cards verbatim as pending, say so in the report and quote the refusal.
 Never call another backend's tools to compensate; they are not installed where they were not configured.
 
 ## Step 1 — Pre-flight recall (before drafting anything)
@@ -61,7 +61,7 @@ Query what is already known first, so learnings *reinforce* rather than duplicat
 - `memory_recall(query, format: 'compact')` — past session observations on the same files/concepts.
 - `memory_lesson_recall(query, minConfidence: 0.1)` — lessons already learned. A hit means **re-save the identical content** (duplicates auto-strengthen confidence) rather than writing a near-duplicate variant.
 - `memory_patterns(project)` — recurring cross-session patterns; this is what turns "it happened" into "it keeps happening".
-- The org store's recall verb for its `backend` (`reference.md`). Company conventions here supersede in-repo docs, so a hit often means "follow the existing convention", not "add a new `CLAUDE.md` rule". A hit that already covers a learning means cite it instead of re-recording it.
+- The org store's recall verb for its `backend` (`reference.md`). Company conventions here supersede in-repo docs, so a hit often means "follow the existing convention", not "add a new `CLAUDE.md` rule". A hit that already covers a learning means cite it, correcting it only when this session proved it incomplete or wrong, and never add a second card.
 - **The most recent prior report** for the target repo (path in Step 6) — the newest dated report only. If there is none, say "no prior report". Carry forward its unchecked Next Steps and its pending `CLAUDE.md`/feedback drafts that are still unwritten.
 
 Record whether recall changed anything; the kill criterion below measures it.
@@ -131,15 +131,20 @@ Classification, no-ops audit and information-access ideas adapted from Matt Poco
 | Layer | Scope | Route here when |
 |---|---|---|
 | harness auto-memory | this workstation, this project | it must load into context at every session start |
-| agentmemory | this workstation, cross-project | it is true of *how you work here* — local env, tooling, personal workflow |
+| agentmemory | this workstation, cross-project | always: the diary entry of the session, and what is true of *how you work here*: local env, tooling, personal workflow |
+| org store | every session, worker and machine | a durable fact about a project, a customer, a procedure or a machine |
 
-Org-store publication is not a route: the daily memory-board pass moves agentmemory's consolidated memories there, so agentmemory always keeps the raw record (lesson save, with concepts and files) and is the source the board reads.
+Write the org-store cards on both the full and the short path, after the agentmemory save, without waiting for a confidence threshold or for the captain.
+A ship or scout worker never writes the org store: it raises each fact as a `note: CANDIDATE` status line instead, and firstmate writes the card.
+The `knowledge-routing` skill ("The org store") owns the search before writing, the form of a card and what stays out; `reference.md` has the verbs.
+Every durable fact in section 4 ends as a card written, a card updated, or a card pending with its reason.
+
 Route a **captain correction** by what it corrects:
 
 - How firstmate itself behaves -> the always-loaded memory (harness auto-memory, or `data/captain.md` in a firstmate home), show-first gate unchanged, because agentmemory and the org store are searched, not loaded every session.
-- The domain, or how workers must do things on a project (customer rules, procedures) -> the org store via the board, so workers and the chatbot follow it too: save it to agentmemory as a lesson or memory, which is what the board reads, then note it and its identifier in the report's "For the memory board" line.
+- The domain, or how workers must do things on a project (customer rules, procedures) -> an org-store card, so workers follow it too.
 
-Note in the report any other knowledge you saw that the board should pick up (a stale or contradicted org item, a convention worth promoting) and stop there.
+An org-store card this session proved stale or wrong is corrected in the same run, under the same rules.
 
 **Firstmate-home override for harness auto-memory.** When the repo this session modified (Step 6) is a firstmate home — `$FM_HOME` if set, else the Firstmate code root, call it `home_root`, and it qualifies only if `home_root/.agents/skills/stow/SKILL.md` exists — a "harness auto-memory" finding does not go to the generic `~/.claude/projects/<slug>/memory/` path. It goes to that home's own `stow`-tiered memory instead, so the next `/stow` pass finds it already shaped rather than unmarked and paying a grace cycle. Mechanics in `reference.md`; tier semantics and marker spellings stay owned by the `stow` skill and are never restated here. This override applies only to the destination and stamping of a harness-auto-memory finding.
 
@@ -214,7 +219,7 @@ In chat: the report path, Axis A artifacts changed, Axis B writes with identifie
 
 **Axis A** — CLAUDE.md: [rule, or No + why] · Skills: [paths] · Docs: [paths] · ADRs: [path or "offered, declined"]
 
-**Axis B** — Harness auto-memory: [files + shown-first confirmations, or none] · agentmemory: [ids with confidence] · Pending drafts: [verbatim, approver named, or none] · For the memory board: [knowledge seen that the board should pick up, or none]
+**Axis B** — Harness auto-memory: [files + shown-first confirmations, or none] · agentmemory: [ids with confidence] · Pending drafts: [verbatim, approver named, or none] · Org store: [slug and returned id of each card written or updated, or none] · Pending cards: [verbatim with the reason, or none]
 
 ## 5. Recall Effectiveness (kill-criterion ledger)
 - **Did Step 1 change the output?** [yes — how | no]
@@ -246,7 +251,7 @@ In chat: the report path, Axis A artifacts changed, Axis B writes with identifie
 
 **Cold starts are excluded:** a run where the store held nothing relevant is recorded `n/a` and does not consume one of the ten.
 
-**If it fails that bar, Axis B is overhead.** Strip this skill to one lesson write plus the report, and leave the routing in `reference.md` only.
+**If it fails that bar, Axis B is overhead.** Strip this skill to one lesson write, the org-store cards and the report, and leave the routing in `reference.md` only.
 
 **The graded party does not keep the scoreboard.** Append each run to `reports/KILL-CRITERION.md`, one row, never rewriting an earlier one, and **quote the actual recall output** that did or did not change the run — a verdict with no quoted evidence is a claim, not a verdict. The agent records evidence and a provisional read; **the verdict belongs to the human.**
 

@@ -66,19 +66,31 @@ registered under; if none exists, **omit it** rather than invent one. Detail, on
 
 ## Org knowledge store
 
-Company-wide, cross-repo, cross-machine, human-readable — the only layer a colleague can read. This skill only recalls from it; the daily memory-board pass owns every write.
+Company-wide, cross-repo, cross-machine, human-readable: the only layer a colleague can read.
+The `knowledge-routing` skill ("The org store") owns how to word a search, the form of a card, and what stays out; this section holds only the verbs.
 Which store that is comes from `bin/fm-knowledge-store.sh read` (`SKILL.md`, "Resolve the org store first"); use only the section below that matches its `backend`.
 
 ### `backend=rag` — the RAG (`rag_qdrant_server`)
 
 - Recall: `query_rag_hybrid(query_text, user_roles)`, falling back to `query_rag` with the same arguments.
-  Pass `user_roles` even when empty.
+  Pass `user_roles` even when empty: an empty value searches every card, a role list searches only the cards of those roles.
+- Full card: `get_document_by_slug(slug, user_roles)`, because results carry only the first 500 characters.
+  A closed ticket's card has the slug `jira-<key in lowercase>-p01`.
+- New card: `ingest_document(chunk_text, metadata_json, user_roles)`.
+  `metadata_json` is a JSON string that needs `author`, `document_date`, `document_type` (`guida`, `policy`, `info` or `ticket`), `rbac_roles` (a non-empty list) and `confidence_score`.
+  `user_roles` must include every role in `rbac_roles`; take both from the home's `Memory layering` section, and when it declares no roles the card is pending, because the writer never chooses who can read it.
+  Add a descriptive `slug` too, after checking with `get_document_by_slug` that it is free: a card without one, or sharing one, cannot be updated by slug.
+- Existing card: `update_document_by_slug(slug, chunk_text, metadata_json, user_roles)`.
+  `chunk_text` replaces the whole text, so read the full card first and send it back complete; metadata fields are merged.
+- Both writes return the `point_id` that the identifier rule asks for.
 
 ### `backend=pp-brain` — PP Brain
 
 - Recall: `search_knowledge(query, prompt)`, with **both** fields populated.
 - `get_related_knowledge(slug)` on a good hit and its best neighbours; `get_knowledge(slug)` before citing one.
+- Write: use the create and update tools the session's server lists, reading their schemas first; when it lists none, the cards are pending.
 
 ### `backend=other`
 
 Recall through the `search=` instructions the command printed.
+Write only when those instructions or the home's `Memory layering` section name a way to; otherwise the cards are pending.

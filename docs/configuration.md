@@ -795,10 +795,10 @@ There is no shared learnings file by captain decision.
 
 ## Knowledge store naming (config/knowledge-store)
 
-`bin/fm-brief.sh`'s Grounding section tells every generated ship and scout worker to search a knowledge store before its first substantive action and before working around any gotcha, and the internal [`/retrospective` skill](../.agents/skills/retrospective/SKILL.md) recalls from the same store as its org-wide layer.
+`bin/fm-brief.sh`'s Grounding section tells every generated ship and scout worker to search a knowledge store before its first substantive action and before working around any gotcha, and the internal [`/retrospective` skill](../.agents/skills/retrospective/SKILL.md) recalls from and writes to the same store as its org-wide layer.
 The optional local, gitignored `config/knowledge-store` names that store for a home whose installed MCP servers do not match the upstream default.
 Line 1 is the store's name as it should read in worker-facing text (e.g. `PP Brain`); line 2 is the search-instructions clause inserted in parentheses right after the name (e.g. the exact MCP tool, its arguments, and any follow-up contract).
-Optional line 3 is the backend key, `rag` or `pp-brain`, which tells `/retrospective` which recall tools the store has; without it the backend is derived from the MCP server line 2 names (`rag_qdrant_server` is `rag`, `pp-brain` or `search_knowledge` is `pp-brain`), and any other store is `other`, recalled from by the skill.
+Optional line 3 is the backend key, `rag` or `pp-brain`, which tells `/retrospective` which tools the store has; without it the backend is derived from the MCP server line 2 names (`rag_qdrant_server` is `rag`, `pp-brain` or `search_knowledge` is `pp-brain`), and any other store is `other`, recalled from through line 2 and written only when the home names a way to.
 Either of the first two lines present but blank, the file present but empty, or an unknown line-3 key is refused rather than silently falling back.
 Absent resolves to the RAG: briefs keep this script's historical wording naming the RAG's `query_rag_hybrid`/`query_rag` tool on the `rag_qdrant_server` MCP server, and `/retrospective` uses the `rag` backend.
 `bin/fm-knowledge-store.sh read` prints the resolved `name`, `backend`, and `search` values; `bin/fm-knowledge-store-lib.sh` is the one reader both consumers share.
@@ -821,7 +821,8 @@ Each declared tier states, in plain prose or a table:
 - its destination, named precisely enough for an agent to reach it, such as a connector's tool-name prefix;
 - the knowledge classes it is authoritative for, such as decisions and corrections, or people and references;
 - its correction rule, such as append-only supersession instead of edit or delete;
-- any capture etiquette, such as capture first and report what was captured.
+- any capture etiquette, such as capture first and report what was captured;
+- for a shared store, the roles new cards get, who reads it, and whether unattended runs may write to it.
 
 For example, one home declares a Palimpsest MCP store authoritative for reasoning continuity (decisions, hypotheses, corrections), an OpenBrain MCP store authoritative for retrievable facts (people, projects, references), and its own `data/` as a disposable per-machine cache; those stores are that home's choice, not a template default.
 

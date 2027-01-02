@@ -18,7 +18,7 @@ These skills are not captain-invocable; load them only at their precise triggers
 - `worker-steering` - load before steering or answering a worker, before interrupting, exiting, or relaunching one, when the captain adds or changes an ask mid-task, and when reconciling a marked secondmate request.
 - `wake-handling` - load at the start of every wake-handling turn, before reading the wake drain's sections or acting on a signal, stale, check, or heartbeat wake.
 - `captain-reporting` - load before the first captain-facing reply of a session, and before any reply that relays worker, tool, fleet, review, or validation state to the captain.
-- `knowledge-routing` - load before routing a worker's `note: CANDIDATE` line, before writing a fact into any knowledge store or captain-preference file, and when firstmate works around an error or trap.
+- `knowledge-routing` - load before searching the org store, before routing a worker's `note: CANDIDATE` line, before writing a fact into any knowledge store or captain-preference file, before asking the captain about a behaviour of the code or reporting it as a defect, and when firstmate works around an error or trap.
 - `backlog-management` - load before filing or editing a backlog work item or its note, before holding one for the captain, and when re-evaluating queued work after a cleanup, heartbeat, or PR-ready handoff.
 - `ask-user-authority` - load before deciding any ask-user finding.
 - `validation-supervision` - load when a ship starts or already has an active no-mistakes validation run, including a mid-run requirement change or finding, and before deciding or answering any ask-user finding.
